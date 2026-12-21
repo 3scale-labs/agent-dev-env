@@ -31,7 +31,7 @@
     # obtain BOBSHELL_API_KEY from https://bob.ibm.com/admin/apikeys
     - echo "BOBSHELL_API_KEY=my-bob-api-key" >> /etc/environment
     - mkdir /etc/bobshell
-    - echo '{"context":{"fileFiltering":{"respectGitIgnore":false,"respectBobIgnore":false}},"session":{"maxTurns": 100000}}' > /etc/bobshell/settings.json
+    - echo '{"context":{"fileFiltering":{"respectGitIgnore":false,"respectBobIgnore":false}},"session":{"maxTurns": 0}}' > /etc/bobshell/settings.json
     # - echo '{ "model": { "name": "pro-latest" } }' > /etc/bobshell/system-defaults.json
     - |+
       sudo -u bob -i <<'EOF'
