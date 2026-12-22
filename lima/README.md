@@ -24,7 +24,7 @@ Requirements: Lima >= 2.0 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh
 ln -s "$PWD/lima/adev" ~/.local/bin/adev    # from the repo root; any dir on PATH works
 ```
 
-adev finds `lima/features/` and `lima/user-features/` next to the real (symlink-resolved) script.
+adev finds `lima/features/` and `lima/user-features/` (if present) next to the real (symlink-resolved) script.
 
 ## Usage
 
@@ -143,13 +143,15 @@ CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
 ## Writing a custom feature
 
 Keep your features outside the repo and link them in as `lima/user-features` (git-ignored, not created by the
-repo), so `git clean -xdf` cannot delete them. From the repo root:
+repo): `git clean -xdf` then removes only the symlink, the features stay in `~/adev-features`. From the repo root
+(already have a `lima/user-features` dir? `mv lima/user-features ~/adev-features` first):
 
 ```
 mkdir -p ~/adev-features && ln -s ~/adev-features lima/user-features
 ```
 
-Or list your directories in `ADEV_FEATURES_PATH` instead. Search order, first match wins: the directories in
+Or list your directories in `ADEV_FEATURES_PATH` instead (e.g. `export ADEV_FEATURES_PATH=$HOME/adev-features`;
+adev does not expand `~`). Search order, first match wins: the directories in
 `ADEV_FEATURES_PATH` (optional, `:`-separated, e.g. a team-shared features repo), then `lima/user-features/`,
 then the built-ins in `lima/features/`. A feature with a built-in's name shadows it.
 

@@ -12,7 +12,7 @@ set -euo pipefail
 VM=adev-e2e
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)  # physical, like the paths adev prints
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/adev
-HELLO=$REPO/lima/user-features/hello.sh  # made physical after the preconditions check it
+HELLO=$REPO/lima/user-features/hello.sh
 HOST_PORT=8765   # host loopback http.server
 GUEST_PORT=8766  # guest http.server (must not be forwarded to the host)
 START=$SECONDS

@@ -264,7 +264,8 @@ def cmd_ssh(args):
     if args.cmd:
         # Like `limactl shell`/`docker exec`: each word stays one argument (ssh would re-split
         # them in the remote shell). Shell syntax needs `bash -c '...'`.
-        tty = ["-t"] if sys.stdin.isatty() else []
+        # A pty only for interactive use: with captured stdout it would add CRLFs and mix in stderr.
+        tty = ["-t"] if sys.stdin.isatty() and sys.stdout.isatty() else []
         ssh = ssh[:1] + tty + ssh[1:] + ["--", shlex.join(args.cmd)]
     os.execvp(ssh[0], ssh)
 

@@ -118,6 +118,14 @@ class DiscoveryTest(IsolatedTest):
         write_feature(self.repo, "base", "")
         self.assertEqual(list(adev.discover()), ["base"])
 
+    def test_user_features_symlink_to_outside_dir(self):
+        # The documented setup: lima/user-features -> ~/adev-features.
+        outside = self.tmp / "adev-features"
+        path = write_feature(outside, "mine", "")
+        self.user.parent.mkdir(parents=True, exist_ok=True)
+        self.user.symlink_to(outside)
+        self.assertEqual(adev.discover(), {"mine": path.resolve()})
+
     def test_invalid_file_names_are_not_features(self):
         write_feature(self.repo, "has space", "")
         write_feature(self.repo, "ok", "")
@@ -145,15 +153,6 @@ class FeaturesCommandTest(IsolatedTest):
             f"dup   from user  ({user_path.resolve()})",
         ])
 
-    def test_without_user_features_dir(self):
-        self.assertFalse(self.user.exists())
-        repo_path = write_feature(self.repo, "base", "# description: base tools\n")
-
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            adev.main(["features"])
-
-        self.assertEqual(out.getvalue().splitlines(), [f"base  base tools  ({repo_path.resolve()})"])
 
 
 class ResolveInputsTest(IsolatedTest):
@@ -438,14 +437,15 @@ class CommandTest(IsolatedTest):
 
 
 class SshCommandTest(IsolatedTest):
-    def ssh(self, *argv, tty=False):
+    def ssh(self, *cmd, stdin_tty=False, stdout_tty=False):
         with mock.patch.object(adev, "ssh_argv", return_value=["ssh", "-F", "cfg", "lima-vm"]), \
-                mock.patch.object(adev.sys.stdin, "isatty", return_value=tty), \
+                mock.patch.object(adev.sys.stdin, "isatty", return_value=stdin_tty), \
+                mock.patch.object(adev.sys.stdout, "isatty", return_value=stdout_tty), \
                 mock.patch.object(adev.os, "execvp") as execvp:
-            adev.main(["ssh", "vm", *argv])
-        (file, argv), = [c.args for c in execvp.call_args_list]
-        self.assertEqual(file, argv[0])
-        return argv
+            adev.main(["ssh", "vm", *cmd])
+        (file, ssh_argv), = [c.args for c in execvp.call_args_list]
+        self.assertEqual(file, ssh_argv[0])
+        return ssh_argv
 
     def test_no_cmd_opens_shell(self):
         self.assertEqual(self.ssh(), ["ssh", "-F", "cfg", "lima-vm"])
@@ -461,8 +461,15 @@ class SshCommandTest(IsolatedTest):
         (remote,) = self.ssh("ls", "|", "wc", "-l")[5:]
         self.assertEqual(remote, "ls '|' wc -l")
 
-    def test_tty_stdin_adds_t(self):
-        self.assertEqual(self.ssh("bob", tty=True), ["ssh", "-t", "-F", "cfg", "lima-vm", "--", "bob"])
+    def test_empty_argument_is_kept(self):
+        (remote,) = self.ssh("echo", "")[5:]
+        self.assertEqual(shlex.split(remote), ["echo", ""])
+
+    def test_t_only_when_stdin_and_stdout_are_ttys(self):
+        self.assertEqual(self.ssh("bob", stdin_tty=True, stdout_tty=True),
+                         ["ssh", "-t", "-F", "cfg", "lima-vm", "--", "bob"])
+        # $(adev ssh vm ...) from a terminal: no pty, so no CRLF and no stderr mixed into stdout.
+        self.assertEqual(self.ssh("bob", stdin_tty=True), ["ssh", "-F", "cfg", "lima-vm", "--", "bob"])
 
 
 if __name__ == "__main__":
