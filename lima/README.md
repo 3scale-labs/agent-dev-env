@@ -89,7 +89,8 @@ CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
 
 - 1Password: `op read "op://VAULT/ITEM/FIELD"`. Bitwarden: `bw get password ITEM` / `bw get notes ITEM`
   (needs an unlocked session, `BW_SESSION`). macOS Keychain: `security find-generic-password -s NAME -w`.
-  Literal values: `echo VALUE`. Files: `cat PATH`. Environment: `printenv VAR`.
+  Literal values (non-secret only; the command is visible in the host process list and the config file):
+  `echo VALUE`. Files: `cat PATH`. Environment: `printenv VAR`.
 - Commands run with `sh` on the host, with your stdin/stderr, so password managers can prompt.
 - Working directory: config commands run in the config file's directory (`cat ./token` = file next to the
   config); a feature's default commands run in the feature's directory.
@@ -104,7 +105,7 @@ Features are found in, first match wins: `./.adev/features`, then `~/.config/ade
 (`$XDG_CONFIG_HOME`), then the repo's `lima/features`. `ADEV_FEATURES_PATH` (`:`-separated) replaces the first
 two; the repo directory is always searched last. A user feature with a built-in's name shadows it.
 
-`~/.config/adev/features/hello.sh`:
+`~/.config/adev/features/hello.sh` (`mkdir -p ~/.config/adev/features` first):
 
 ```bash
 #!/bin/bash
@@ -165,4 +166,5 @@ Then `adev new vm hello` or `adev add vm hello`.
 
 ```
 python3 -m unittest discover -s lima/tests -v    # no VM needed
+bash lima/tests/e2e.sh    # real VM adev-e2e, 3-10 min, real agent calls; prerequisites in its header
 ```
