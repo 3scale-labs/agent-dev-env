@@ -2,6 +2,7 @@
 """adev: disposable Lima VMs for coding agents, provisioned with feature scripts."""
 import argparse
 import configparser
+import json
 import os
 import re
 import shlex
@@ -10,7 +11,10 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-REPO_FEATURES = Path(__file__).resolve().parent / "features"
+HERE = Path(__file__).resolve().parent
+REPO_FEATURES = HERE / "features"
+TEMPLATE = HERE / "adev.yaml"
+MARKER_DIR = "/var/lib/adev/done"
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 DESCRIPTION_RE = re.compile(r"^# description: (.*)$")
 INPUT_RE = re.compile(r"^# input ([A-Z_][A-Z0-9_]*) =(.*)$")
@@ -137,8 +141,150 @@ def build_script(vm, feature, values):
     # Plain assignments are not exported, unless the name is already an environment
     # variable (HOME, PATH...): input names must not collide with those.
     lines += [f"{name}={shlex.quote(values[name])}" for name in feature.inputs]
-    lines += ["(", feature.path.read_text(encoding="utf-8"), ") </dev/null", ""]
+    # ":" keeps a header-only body from becoming an empty subshell (a syntax error).
+    lines += ["(", ":", feature.path.read_text(encoding="utf-8"), ") </dev/null", ""]
     return "\n".join(lines)
+
+
+# --- VM backend: the only Lima-specific code ---
+
+def limactl(*args, **kwargs):
+    try:
+        return subprocess.run(["limactl", *args], **kwargs)
+    except FileNotFoundError:
+        raise SystemExit("adev: limactl not found; install Lima (https://lima-vm.io)") from None
+
+
+def limactl_check(*args):
+    if limactl(*args).returncode != 0:
+        raise SystemExit(f"adev: limactl {args[0]} failed")
+
+
+def vm_list():
+    """Map VM name -> Lima instance info (keys used: name, status, sshConfigFile)."""
+    # stderr is captured to hide the "No instance found" warning.
+    proc = limactl("list", "--format", "json", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        raise SystemExit(f"adev: limactl list failed: {proc.stderr.strip()}")
+    vms = (json.loads(line) for line in proc.stdout.splitlines() if line.strip())
+    return {vm["name"]: vm for vm in vms}
+
+
+def vm_create(name, cpus=None, memory=None, disk=None):
+    args = ["start", f"--name={name}", "--tty=false"]
+    for flag, value in (("--cpus", cpus), ("--memory", memory), ("--disk", disk)):
+        if value is not None:
+            args += [flag, str(value)]
+    if sys.platform == "darwin":
+        # Block guest access to host 127.0.0.1. Only the vz driver (macOS default) supports
+        # this; Lima's qemu driver refuses to start with it, so it is not in the template.
+        args += ["--set", ".networkOpts.hostLoopback=false"]
+    limactl_check(*args, str(TEMPLATE))
+
+
+def vm_start(name):
+    limactl_check("start", "--tty=false", name)
+
+
+def vm_delete(name):
+    limactl_check("delete", "-f", name)
+
+
+def vm_ssh(vm):
+    return ["ssh", "-F", vm["sshConfigFile"], "lima-" + vm["name"]]
+
+
+def ssh_argv(name):
+    """ssh command for VM NAME, starting the VM first if it is not running."""
+    vm = vm_list().get(name)
+    if vm is None:
+        raise SystemExit(f"adev: no VM named {name} (see 'adev ls')")
+    if vm["status"] != "Running":
+        vm_start(name)
+        vm = vm_list()[name]
+    return vm_ssh(vm)
+
+
+# --- Feature runs ---
+
+def applied(ssh):
+    """Names of the features already applied in the VM, or None if ssh failed."""
+    proc = subprocess.run(ssh + [f"ls {MARKER_DIR} 2>/dev/null || true"],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    return set(proc.stdout.split()) if proc.returncode == 0 else None
+
+
+def run_order(requested):
+    """base always runs first; duplicates are dropped, order kept."""
+    return list(dict.fromkeys(["base", *requested]))
+
+
+def run_features(name, ssh, features, values):
+    """Run each feature in order; a marker means the feature's last run succeeded."""
+    for i, f in enumerate(features):
+        print(f"--> {f.name}", file=sys.stderr)
+        marker = f"{MARKER_DIR}/{f.name}"
+        script = (f"sudo rm -f {marker} || exit 1\n" + build_script(name, f, values)
+                  + f"sudo install -D -m 644 /dev/null {marker}\n")
+        # Values travel only in the script on ssh's stdin, never in argv.
+        if subprocess.run(ssh + ["bash", "-l", "-s"], input=script.encode("utf-8")).returncode != 0:
+            rest = " ".join(x.name for x in features[i:])
+            raise SystemExit(f"adev: feature {f.name} failed; fix and re-run: adev add {name} {rest}")
+
+
+# --- Commands ---
+
+def cmd_new(args):
+    if args.name in vm_list():
+        raise SystemExit(f"adev: VM {args.name} exists; use 'adev add {args.name} ...',"
+                         f" or 'adev rm {args.name}' if it is broken")
+    features = find_features(run_order(args.features))
+    # Fail on config/input errors before the slow VM boot.
+    values = resolve_inputs(features, config_dir() / "config")
+    vm_create(args.name, args.cpus, args.memory, args.disk)
+    run_features(args.name, ssh_argv(args.name), features, values)
+
+
+def cmd_add(args):
+    features = find_features(run_order(args.features))
+    ssh = ssh_argv(args.name)
+    done = applied(ssh)
+    if done is None:
+        raise SystemExit(f"adev: cannot reach VM {args.name} over ssh")
+    forced = set(args.features) if args.force else set()
+    pending = []
+    for f in features:
+        if f.name in done and f.name not in forced:
+            print(f"--> skip {f.name} (applied)", file=sys.stderr)
+        else:
+            pending.append(f)
+    run_features(args.name, ssh, pending, resolve_inputs(pending, config_dir() / "config"))
+
+
+def cmd_ssh(args):
+    ssh = ssh_argv(args.name)
+    if args.cmd:
+        # Plain ssh semantics: the remote shell re-splits CMD.
+        tty = ["-t"] if sys.stdin.isatty() else []
+        ssh = ssh[:1] + tty + ssh[1:] + ["--", *args.cmd]
+    os.execvp(ssh[0], ssh)
+
+
+def cmd_ls(args):
+    rows = [("NAME", "STATUS", "FEATURES")]
+    for name, vm in sorted(vm_list().items()):
+        features = "-"
+        if vm["status"] == "Running":
+            done = applied(vm_ssh(vm))
+            features = "?" if done is None else ",".join(sorted(done)) or "-"
+        rows.append((name, vm["status"], features))
+    widths = [max(len(row[i]) for row in rows) for i in range(2)]
+    for name, status, features in rows:
+        print(f"{name:<{widths[0]}}  {status:<{widths[1]}}  {features}")
+
+
+def cmd_rm(args):
+    vm_delete(args.name)
 
 
 def cmd_features(args):
@@ -151,8 +297,40 @@ def cmd_features(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="adev", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("new", help="create and start a VM, then run base and FEATUREs")
+    p.add_argument("name")
+    p.add_argument("features", nargs="*", metavar="FEATURE")
+    p.add_argument("--cpus", type=int)
+    p.add_argument("--memory", type=float, help="GiB")
+    p.add_argument("--disk", type=float, help="GiB")
+    p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser("add", help="run more features on an existing VM")
+    p.add_argument("name")
+    p.add_argument("features", nargs="+", metavar="FEATURE")
+    p.add_argument("--force", action="store_true", help="re-run the named features even if applied")
+    p.set_defaults(func=cmd_add)
+
+    p = sub.add_parser("ssh", help="open a shell or run CMD (one string, as with ssh) in a VM")
+    p.add_argument("name")
+    p.add_argument("cmd", nargs=argparse.REMAINDER, metavar="CMD")
+    p.set_defaults(func=cmd_ssh)
+
+    sub.add_parser("ls", help="list VMs and their applied features").set_defaults(func=cmd_ls)
+
+    p = sub.add_parser("rm", help="delete a VM")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_rm)
+
     sub.add_parser("features", help="list discoverable features").set_defaults(func=cmd_features)
-    args = parser.parse_args(argv)
+
+    # Python < 3.12 argparse leaves FEATUREs that follow an option (new vm --cpus 2 x) unparsed.
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        if not hasattr(args, "features") or any(e.startswith("-") for e in extra):
+            parser.error(f"unrecognized arguments: {' '.join(extra)}")
+        args.features += extra
     args.func(args)
 
 

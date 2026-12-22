@@ -298,9 +298,121 @@ class BuildScriptTest(IsolatedTest):
     def test_exit_status_propagates(self):
         self.assertEqual(self.run_script("exit 3\n").returncode, 3)
 
+    def test_header_only_feature_succeeds(self):
+        proc = self.run_script("# description: nothing to do\n", after="echo marker\n")
+        self.assertEqual((proc.returncode, proc.stdout), (0, b"marker\n"))
+
     def test_exit_0_continues_with_appended_lines(self):
         proc = self.run_script("exit 0\n", after="echo marker\n")
         self.assertEqual((proc.returncode, proc.stdout), (0, b"marker\n"))
+
+
+class CliTest(IsolatedTest):
+    def parse(self, *argv):
+        seen = []
+        with mock.patch.object(adev, "cmd_new", seen.append), mock.patch.object(adev, "cmd_add", seen.append):
+            adev.main(list(argv))
+        return seen[0]
+
+    def test_features_after_options(self):
+        # Python < 3.12 argparse would reject the trailing "b".
+        args = self.parse("new", "vm", "a", "--cpus", "2", "--memory", "3", "b")
+        self.assertEqual((args.features, args.cpus, args.memory), (["a", "b"], 2, 3.0))
+
+    def test_extra_args_rejected_without_features(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            adev.main(["ls", "x"])
+
+    def test_unknown_option_still_rejected(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.parse("add", "vm", "x", "--bogus")
+
+    def test_run_order_base_first_no_duplicates(self):
+        self.assertEqual(adev.run_order(["x", "base", "y", "x"]), ["base", "x", "y"])
+
+
+class RunEngineTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.ssh = ["ssh", "-F", "cfg", "lima-vm"]
+        self.ssh_calls = []
+        self.ssh_rc = 0
+        real_run = subprocess.run
+
+        def fake_run(argv, **kwargs):  # intercept ssh only; input commands really run
+            if argv[0] != "ssh":
+                return real_run(argv, **kwargs)
+            self.ssh_calls.append((argv, kwargs.get("input")))
+            return subprocess.CompletedProcess(argv, self.ssh_rc)
+
+        patcher = mock.patch.object(adev.subprocess, "run", fake_run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_values_only_on_stdin(self):
+        f = adev.parse_feature(write_feature(self.repo, "f", "# input X = echo s3cr3t\necho body\n"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            adev.run_features("vm", self.ssh, [f], adev.resolve_inputs([f], self.tmp / "config"))
+        (argv, stdin), = self.ssh_calls
+        self.assertEqual(argv, self.ssh + ["bash", "-l", "-s"])
+        self.assertIn(b"X=s3cr3t\n", stdin)
+        # Clearing the marker first means a failed --force re-run is not skipped later.
+        self.assertTrue(stdin.startswith(b"sudo rm -f /var/lib/adev/done/f || exit 1\n"))
+        self.assertTrue(stdin.endswith(b"sudo install -D -m 644 /dev/null /var/lib/adev/done/f\n"))
+
+    def test_failure_stops_and_names_remaining_features(self):
+        fs = [adev.parse_feature(write_feature(self.repo, n, "")) for n in ("a", "b")]
+        self.ssh_rc = 1
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            adev.run_features("vm", self.ssh, fs, {})
+        self.assertEqual(len(self.ssh_calls), 1)  # b never ran
+        self.assertEqual(str(cm.exception), "adev: feature a failed; fix and re-run: adev add vm a b")
+
+
+class CommandTest(IsolatedTest):
+    def add(self, *argv, done):
+        for name in ("base", "x", "y"):
+            write_feature(self.repo, name, "")
+        ran, err = [], io.StringIO()
+        with mock.patch.object(adev, "ssh_argv", return_value=["ssh"]), \
+                mock.patch.object(adev, "applied", return_value=done), \
+                mock.patch.object(adev, "run_features", lambda vm, ssh, fs, values: ran.extend(f.name for f in fs)), \
+                contextlib.redirect_stderr(err):
+            adev.main(["add", *argv])
+        return ran, err.getvalue()
+
+    def test_applied_features_are_skipped(self):
+        ran, err = self.add("vm", "x", "y", done={"base", "x"})
+        self.assertEqual(ran, ["y"])
+        self.assertEqual(err, "--> skip base (applied)\n--> skip x (applied)\n")
+
+    def test_unapplied_base_runs_first(self):
+        # e.g. a 'new' that failed during base is resumed by 'add'.
+        ran, _ = self.add("vm", "x", done=set())
+        self.assertEqual(ran, ["base", "x"])
+
+    def test_new_refuses_existing_vm(self):
+        with mock.patch.object(adev, "vm_list", return_value={"vm": {}}), \
+                mock.patch.object(adev, "vm_create") as create, self.assertRaises(SystemExit) as cm:
+            adev.main(["new", "vm"])
+        self.assertEqual(str(cm.exception),
+                         "adev: VM vm exists; use 'adev add vm ...', or 'adev rm vm' if it is broken")
+        create.assert_not_called()
+
+    def test_new_resolves_inputs_once(self):
+        count = self.tmp / "count"
+        write_feature(self.repo, "base", f"# input X = echo run >> {count}; echo v\n")
+        with mock.patch.object(adev, "vm_list", return_value={}), \
+                mock.patch.object(adev, "vm_create"), \
+                mock.patch.object(adev, "ssh_argv", return_value=["ssh"]), \
+                mock.patch.object(adev, "run_features") as run:
+            adev.main(["new", "vm"])
+        self.assertEqual(run.call_args.args[3], {"X": "v"})
+        self.assertEqual(count.read_text(), "run\n")
+
+    def test_force_reruns_only_named_features(self):
+        ran, _ = self.add("--force", "vm", "x", done={"base", "x"})
+        self.assertEqual(ran, ["x"])
 
 
 if __name__ == "__main__":
