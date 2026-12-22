@@ -1,0 +1,168 @@
+# adev: disposable Lima VMs for coding agents
+
+`adev` creates named, local Fedora VMs with [Lima](https://lima-vm.io) and provisions them with
+*features*: small bash scripts pushed over SSH. Credentials come from commands you choose
+(`op`, `bw`, `cat`, `printenv`, macOS `security`...), run on the host only when a feature needs them.
+
+```
+adev new myvm bob jira          # create + start "myvm", run base, bob, jira
+adev add myvm codex-from-local  # run more features later
+adev ssh myvm                   # shell
+adev ssh myvm 'claude -p "say ok"'
+adev ls                         # VMs and their applied features
+adev rm myvm
+adev features                   # discoverable features
+```
+
+## Install
+
+Requirements: Lima >= 2.0 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh`. macOS or Linux.
+
+```
+ln -s "$PWD/lima/adev" ~/.local/bin/adev    # from the repo root; any dir on PATH works
+```
+
+## Usage
+
+| Command | What it does |
+|---|---|
+| `adev new NAME [FEATURE...] [--cpus N] [--memory GiB] [--disk GiB]` | Create and start VM NAME from `lima/adev.yaml`, then run `base` and the FEATUREs. Without size flags Lima's defaults apply. Inputs are resolved before the VM boots, so config errors fail fast. Fails if NAME exists. |
+| `adev add NAME FEATURE... [--force]` | Run features on an existing VM (started first if stopped). Features already applied are skipped; `--force` re-runs the named ones (never the implicit `base`). |
+| `adev ssh NAME [CMD...]` | Shell, or run CMD. Starts the VM if stopped. |
+| `adev ls` | `NAME STATUS FEATURES` (features only for running VMs). |
+| `adev rm NAME` | Delete the VM and its disk. |
+| `adev features` | `name  description  (path)` for every discoverable feature. |
+
+- `base` always runs first. A feature that fails stops the run; adev prints the `adev add ...` command to
+  resume. A feature is marked applied (`/var/lib/adev/done/<feature>` in the guest) only when its last run
+  succeeded.
+- `adev ssh NAME CMD...` has plain ssh semantics: the remote shell re-splits the words. Pass the command as
+  **one quoted string**: `adev ssh vm 'claude -p "say ok"'`.
+  Remote commands run through the guest's `~/.bashrc`, so PATH and `~/.bashrc.d/*` env are set.
+- Port forwarding from guest to host is disabled (see Security). To reach a dev server in the VM:
+  `ssh -F "$(limactl list --format '{{.SSHConfigFile}}' NAME)" -L 8080:localhost:8080 lima-NAME`.
+- Guest user = your host user name, but `HOME` is `/home/<user>.guest`.
+
+## Built-in features
+
+Every input can be overridden in the config (next section). Default commands run on the host.
+
+| Feature | Sets up | Inputs (default command) |
+|---|---|---|
+| `base` | git jq tmux ripgrep, asdf + nodejs 24, podman short-name config, `~/.tmux.conf`, `~/AGENTS.md` | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
+| `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
+| `claude-local-vertex` | gcloud CLI + your ADC and `config_default`, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `GCLOUD_CONFIG` (`cat ~/.config/gcloud/configurations/config_default`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
+| `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
+| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
+| `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
+
+Notes:
+- **bob** (Bob Shell 2.x): settings go to `~/.bob/settings/settings.json` (`session.maxTurns = 0`,
+  `session.respectGitIgnore = false`, `licenseConsent = true`, which is what `bob --accept-license` stores);
+  `/etc/bobshell` is no longer read by bob 2.x. Trust is in `~/.bob/trustedFolders.json`. bob updates itself.
+- **claude-local-vertex**: the gcloud CLI (~400 MB) is installed to match the virt-lightning example; Claude
+  itself only needs the ADC file. The guest's `config_default` gets `disable_prompts = True` added.
+- **codex-from-local**: `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
+  No `~/.codex/config.toml` on the host? Set `CODEX_CONFIG_TOML = echo '# empty'`. `[projects."/host/path"]`
+  entries copied from the host are harmless in the guest. See the refresh-token warning under Security.
+- **gh**: git uses the helper `!gh auth git-credential`, which resolves to the wrapper only in shells that source
+  `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
+- **jira**: acli prints a deprecation notice pointing to the "Teamwork Graph CLI"; it still works. Use an
+  Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens), not acli's stored login.
+
+## Configuring inputs
+
+Optional file `~/.config/adev/config` (`$XDG_CONFIG_HOME/adev/config`, also on macOS). Every value is a
+**command**; its stdout (trailing newlines stripped) is the value. A config entry overrides the feature's default.
+
+```ini
+[inputs]
+JIRA_SITE = echo mycompany.atlassian.net
+JIRA_EMAIL = echo me@example.com
+JIRA_TOKEN = op read "op://Private/Jira API token/credential"
+BOBSHELL_API_KEY = bw get password bob-api-key
+GITHUB_APP_PEM = bw get notes github-app-pem
+GCLOUD_ADC = cat ./gcloud-adc.json
+ANTHROPIC_VERTEX_PROJECT_ID = printenv MY_VERTEX_PROJECT
+CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
+```
+
+- 1Password: `op read "op://VAULT/ITEM/FIELD"`. Bitwarden: `bw get password ITEM` / `bw get notes ITEM`
+  (needs an unlocked session, `BW_SESSION`). macOS Keychain: `security find-generic-password -s NAME -w`.
+  Literal values: `echo VALUE`. Files: `cat PATH`. Environment: `printenv VAR`.
+- Commands run with `sh` on the host, with your stdin/stderr, so password managers can prompt.
+- Working directory: config commands run in the config file's directory (`cat ./token` = file next to the
+  config); a feature's default commands run in the feature's directory.
+- Only the inputs of features that actually run are resolved, each command at most once per invocation.
+  A failing command, empty output, or non-UTF-8 output aborts with the input and command name (never the value).
+- Required inputs (no default) and empty config entries are errors.
+- No `%` interpolation; keys are case-sensitive.
+
+## Writing a custom feature
+
+Features are found in, first match wins: `./.adev/features`, then `~/.config/adev/features`
+(`$XDG_CONFIG_HOME`), then the repo's `lima/features`. `ADEV_FEATURES_PATH` (`:`-separated) replaces the first
+two; the repo directory is always searched last. A user feature with a built-in's name shadows it.
+
+`~/.config/adev/features/hello.sh`:
+
+```bash
+#!/bin/bash
+# description: Sample custom feature: greeting + secret file
+# input HELLO_GREETING = echo default greeting
+# input HELLO_SECRET = printenv HELLO_SECRET
+mkdir -p ~/.config/hello
+printf '%s\n' "$HELLO_GREETING" > ~/.config/hello/greeting
+printf '%s\n' "$HELLO_SECRET" | install -m 600 /dev/stdin ~/.config/hello/secret
+```
+
+Then `adev new vm hello` or `adev add vm hello`.
+
+- File name `NAME.sh`, NAME matching `[A-Za-z0-9_.-]+`. Only the leading comment block is parsed:
+  `# description: TEXT` and `# input VAR = COMMAND` (`VAR` matches `[A-Z_][A-Z0-9_]*`; empty COMMAND = required).
+  Parsing stops at the first non-comment line.
+- The script runs **as the guest user** in `bash -l` with `set -euo pipefail` and stdin from `/dev/null`;
+  use `sudo` for system changes (passwordless).
+- Variables: each declared input, `ADEV_VM`, `ADEV_FEATURE`, plus the usual `HOME`, `USER`. Inputs are plain
+  shell variables, not exported; pass one to a command explicitly (`TOKEN="$TOKEN" tool ...`, it goes into the
+  environment, not argv). **Input names must not collide with environment variables** (`HOME`, `PATH`, ...):
+  such a name would be exported to every child process.
+- Never put a value in argv. Write secrets with the builtin printf:
+  `printf '%s\n' "$X" | install -D -m 600 /dev/stdin ~/path`. Inputs are text (no NUL bytes).
+- Make it re-runnable: write whole files (`cat >`, `install`), never append with `>>`; use `mkdir -p`,
+  `ln -sfn`, `dnf install -y`, `git config` (replaces values). Put env settings in `~/.bashrc.d/NAME.sh`.
+- Exit status 0 (including `exit 0`) = success, marker written; non-zero = failed, re-run later with `adev add`.
+
+## Security notes
+
+- **What lands in the VM**: only the inputs of the features you run. Inputs travel only on the stdin of the ssh
+  session that runs the feature; nothing goes to `/etc/environment`, the Lima yaml or cloud-init/cidata.
+  Secret inputs are written as files mode 0600 owned by the guest user (bob/codex/gcloud/claude/gh/acli files
+  under `$HOME`, env files in `~/.bashrc.d/`) and never appear on a command line on host or guest.
+  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` (0644), `GH_WRAPPER` -> `~/bin/gh` (0755),
+  `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
+- **The agent has passwordless sudo**, so in-VM file permissions are hygiene, not a boundary. Treat everything
+  you give a VM as available to the agent and anything it runs.
+- **Codex refresh token**: `codex-from-local` copies `auth.json`, which holds a refresh token shared by host and
+  VM. When either side rotates it, the other may be logged out (`codex login` again, or
+  `adev add --force VM codex-from-local`).
+- **Input commands run on the host with your user's privileges.** Only use features and configs you trust.
+- **Isolation from the host** (`lima/adev.yaml`): no host directories are mounted (`mounts: []`), no
+  containerd, and Lima's automatic guest-to-host port forwarding is disabled (also avoids port clashes between
+  VMs). SSH from the host still works.
+- **Host loopback**:
+  - macOS (vz): adev passes `--set .networkOpts.hostLoopback=false`, so the guest cannot reach services on the
+    host's 127.0.0.1 (documented by Lima, untested here). The host's LAN addresses remain reachable, as for any machine on your network.
+  - **Linux (qemu): the guest CAN reach host loopback services** at `host.lima.internal` (192.168.5.2); Lima 2.x
+    supports `hostLoopback: false` only with vz. Alternatives, not implemented: (a) a guest nftables rule
+    dropping traffic to 192.168.5.2, hygiene only since the agent has sudo; (b) on the host (needs root), run
+    limactl/qemu in a dedicated systemd scope and drop its loopback connections with nft `socket cgroupv2`.
+  - Intel Macs before macOS 15.5 need `vmType: qemu`, where the `--set` above makes `limactl start` fail.
+    Workaround: create the VM yourself with `limactl start --name=NAME --tty=false lima/adev.yaml`, then use
+    `adev add NAME FEATURE...` (or delete the `darwin` branch in `vm_create` in `adev`).
+
+## Tests
+
+```
+python3 -m unittest discover -s lima/tests -v    # no VM needed
+```
