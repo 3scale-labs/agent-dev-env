@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""adev: disposable Lima VMs for coding agents, provisioned with feature scripts."""
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+REPO_FEATURES = Path(__file__).resolve().parent / "features"
+NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
+DESCRIPTION_RE = re.compile(r"^# description: (.*)$")
+INPUT_RE = re.compile(r"^# input ([A-Z_][A-Z0-9_]*) =(.*)$")
+
+
+class Feature(NamedTuple):
+    name: str
+    path: Path
+    description: str
+    inputs: dict  # input name -> default command ("" means required, no default)
+
+
+def parse_feature(path):
+    """Parse the leading comment block of a feature script."""
+    description, inputs = "", {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            break
+        m = DESCRIPTION_RE.match(line)
+        if m:
+            description = m.group(1).strip()
+        m = INPUT_RE.match(line)
+        if m:
+            inputs[m.group(1)] = m.group(2).strip()
+    return Feature(path.stem, path, description, inputs)
+
+
+def feature_dirs():
+    """Feature search path, highest priority first; the repo's features always come last."""
+    env = os.environ.get("ADEV_FEATURES_PATH")
+    if env:
+        dirs = [Path(p) for p in env.split(os.pathsep) if p]
+    else:
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        dirs = [Path(".adev/features"), config_home / "adev/features"]
+    return [d.resolve() for d in dirs + [REPO_FEATURES]]
+
+
+def discover():
+    """Map feature name -> path; the first directory in the search path wins."""
+    found = {}
+    for d in feature_dirs():
+        for path in sorted(d.glob("*.sh")):
+            if NAME_RE.fullmatch(path.stem):
+                found.setdefault(path.stem, path)
+    return found
+
+
+def find_features(names):
+    available = discover()
+    unknown = [n for n in names if n not in available]
+    if unknown:
+        raise SystemExit(f"adev: unknown feature(s): {', '.join(unknown)} (see 'adev features')")
+    return [parse_feature(available[n]) for n in names]
+
+
+def cmd_features(args):
+    features = [parse_feature(path) for _, path in sorted(discover().items())]
+    width = max((len(f.name) for f in features), default=0)
+    for f in features:
+        print(f"{f.name:<{width}}  {f.description}  ({f.path})")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="adev", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("features", help="list discoverable features").set_defaults(func=cmd_features)
+    args = parser.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
