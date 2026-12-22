@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""git-app-push: push the current branch; re-create unsigned agent commits via the GitHub API.
+
+Usage: git app-push [-n] [--allow-default-branch] [REMOTE [BRANCH]]
+
+Commits of HEAD that the remote BRANCH lacks are pushed. Unsigned commits (%G? = N) authored by the agent
+(author email == `git config app-push.agentEmail`, default `user.email`) are re-created with the GitHub REST
+git data API as the GitHub App, which GitHub signs ("Verified"). Commits before the first agent commit go via
+plain `git push`. All API commits are published with one fast-forward-only ref update, then the local branch
+is moved to them (same trees, so index and working tree are untouched). Auth: `gh api` (the gh-wrapper).
+"""
+import argparse
+import base64
+import json
+import re
+import shlex
+import subprocess
+import sys
+from typing import NamedTuple
+from urllib.parse import quote
+
+GITHUB_URL_RE = re.compile(r"(?:(?:https|ssh)://(?:[^@/]+@)?|[^@/:]+@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?")
+
+
+class Commit(NamedTuple):
+    sha: str
+    parents: list
+    sig: str  # git's %G?: N = no signature
+    email: str
+    subject: str
+
+
+class Abort(Exception):
+    pass
+
+
+def git(*args, raw=False):
+    """Run git; return stdout as bytes (raw) or str. No newline translation, unlike text=True."""
+    proc = subprocess.run(["git", *args], capture_output=True)
+    if proc.returncode:
+        raise Abort(f"git {' '.join(args)}: {proc.stderr.decode(errors='replace').strip()}")
+    if raw:
+        return proc.stdout
+    try:
+        return proc.stdout.decode()
+    except UnicodeDecodeError:
+        raise Abort(f"git {' '.join(args)}: output is not UTF-8 (paths or messages); not supported") from None
+
+
+def gh_api(method, path, body):
+    proc = subprocess.run(["gh", "api", "--method", method, path, "--input", "-"],
+                          input=json.dumps(body), capture_output=True, text=True)
+    if proc.returncode:
+        raise Abort(f"gh api {method} {path}: {proc.stderr.strip()} {proc.stdout.strip()}")
+    return json.loads(proc.stdout)
+
+
+def repo_slug(url):
+    m = GITHUB_URL_RE.fullmatch(url)
+    if not m:
+        raise Abort(f"not a github.com remote: {url}")
+    return f"{m[1]}/{m[2]}"
+
+
+def plan(commits, agent_email):
+    """Split commits (oldest first) into (git push prefix, API commits); raise Abort if impossible."""
+    for c in commits:
+        if len(c.parents) != 1:
+            raise Abort(f"{c.sha[:12]} is a merge or root commit; not supported")
+
+    def needs_api(c):
+        return c.sig == "N" and c.email.lower() == agent_email.lower()
+
+    first = next((i for i, c in enumerate(commits) if needs_api(c)), len(commits))
+    for c in commits[first:]:
+        if not needs_api(c):
+            why = "signed" if c.sig != "N" else f"not by the agent ({c.email})"
+            raise Abort(f"{c.sha[:12]} is {why} but follows an agent commit; re-creating it would drop its "
+                        "signature/authorship. Reorder (agent commits last) or push it differently.")
+    return commits[:first], commits[first:]
+
+
+def tree_entries(api, parent, commit):
+    """Tree entries turning parent's tree into commit's tree; uploads new blobs."""
+    raw = git("diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", parent, commit).split("\0")
+    entries = []
+    for meta, path in zip(raw[0::2], raw[1::2]):
+        old_mode, new_mode, _, new_sha, status = meta[1:].split(" ")
+        if status == "D":
+            kind = "commit" if old_mode == "160000" else "blob"
+            entries.append({"path": path, "mode": old_mode, "type": kind, "sha": None})
+        elif new_mode == "160000":
+            entries.append({"path": path, "mode": new_mode, "type": "commit", "sha": new_sha})
+        else:
+            data = git("cat-file", "blob", new_sha, raw=True)
+            blob = api("POST", "git/blobs", {"content": base64.b64encode(data).decode(), "encoding": "base64"})
+            if blob["sha"] != new_sha:
+                raise Abort(f"uploaded blob of {path} has sha {blob['sha']}, expected {new_sha}")
+            entries.append({"path": path, "mode": new_mode, "type": "blob", "sha": new_sha})
+    return entries
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="git app-push", description=__doc__.split("\n\n")[0])
+    p.add_argument("-n", "--dry-run", action="store_true", help="show the plan, change nothing")
+    p.add_argument("--allow-default-branch", action="store_true", help="allow pushing to the default branch")
+    p.add_argument("remote", nargs="?")
+    p.add_argument("branch", nargs="?")
+    args = p.parse_args(argv)
+
+    local = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
+    if local.returncode:
+        raise Abort("HEAD is not on a branch (detached, or a rebase is in progress)")
+    local = local.stdout.strip()
+    up_remote = git("config", "--default", "", f"branch.{local}.remote").strip()
+    up_merge = git("config", "--default", "", f"branch.{local}.merge").strip()
+    remote = args.remote or up_remote or "origin"
+    # Same-name branch like push.default=simple: an upstream of origin/main set by `git switch -c x origin/main`
+    # must not turn into a push to main.
+    branch = args.branch or local
+    agent_email = git("config", "--default", "", "app-push.agentEmail").strip() or \
+        git("config", "--default", "", "user.email").strip()
+    if not agent_email:
+        raise Abort("set git config app-push.agentEmail (or user.email) to the agent's commit email")
+    slug = repo_slug(git("remote", "get-url", remote).strip())
+    if repo_slug(git("remote", "get-url", "--push", remote).strip()) != slug:
+        raise Abort(f"remote {remote} fetches and pushes to different repos; not supported")
+
+    def api(method, path, body):
+        return gh_api(method, f"repos/{slug}/{path}", body)
+
+    ls = git("ls-remote", "--symref", remote, "HEAD", f"refs/heads/{branch}")
+    if f"ref: refs/heads/{branch}\tHEAD" in ls and not args.allow_default_branch:
+        raise Abort(f"{branch} is the default branch of {slug}; use a PR branch or --allow-default-branch")
+    remote_head = None
+    if re.search(rf"\trefs/heads/{re.escape(branch)}$", ls, re.M):
+        git("fetch", "-q", "--no-tags", remote, f"refs/heads/{branch}")
+        remote_head = git("rev-parse", "FETCH_HEAD").strip()
+        if subprocess.run(["git", "merge-base", "--is-ancestor", remote_head, "HEAD"]).returncode:
+            # An earlier run published the commits but its local sync failed: the remote then has the
+            # App's copies, i.e. the same (tree, message) sequence since the merge-base. Anything else
+            # (reword, squash, someone else's rewrite) must not be adopted silently.
+            base = git("merge-base", remote_head, "HEAD").strip()
+            if git("log", "-z", "--format=%T %B", f"{base}..{remote_head}") == \
+                    git("log", "-z", "--format=%T %B", f"{base}..HEAD"):
+                print(f"{remote}/{branch} ({remote_head[:12]}) holds the re-created commits of HEAD; "
+                      + ("would sync the local branch to it" if args.dry_run else "syncing only"))
+                if not args.dry_run:
+                    sync(local, remote, branch, up_merge, git("rev-parse", "HEAD").strip(), remote_head)
+                return
+            raise Abort(f"{remote}/{branch} ({remote_head[:12]}) is not an ancestor of HEAD; rebase first")
+        rng = [f"{remote_head}..HEAD"]
+    else:
+        # --prune: a parent that is only on a stale remote-tracking ref may be gone from the server.
+        git("fetch", "-q", "--prune", "--no-tags", remote)
+        rng = ["HEAD", "--not", f"--remotes={remote}"]
+
+    log = git("log", "--reverse", "--format=%H%x00%P%x00%G?%x00%ae%x00%s", *rng)
+    commits = [Commit(h, ps.split(), sig, email, subj)
+               for h, ps, sig, email, subj in (line.split("\0") for line in log.split("\n")[:-1])]
+    if not commits:
+        print(f"{remote}/{branch} is up to date")
+        return
+    prefix, via_api = plan(commits, agent_email)
+
+    print(f"{local} -> {slug} {branch} ({'at ' + remote_head[:12] if remote_head else 'new branch'})")
+    for c in commits:
+        print(f"  {'API ' if c in via_api else 'push'}  {c.sha[:12]}  {c.subject}")
+    if args.dry_run:
+        return
+
+    if prefix:
+        git("push", "-q", "--no-follow-tags", remote, f"{prefix[-1].sha}:refs/heads/{branch}")
+        remote_head = prefix[-1].sha
+    if not via_api:
+        return sync(local, remote, branch, up_merge, remote_head, remote_head)
+
+    # Each API commit gets the local parent's tree as base_tree: it is on the server (pushed, or equal to
+    # the tree of the API commit created just before, which is checked below).
+    new_parent = via_api[0].parents[0]
+    for c in via_api:
+        tree = git("rev-parse", f"{c.sha}^{{tree}}").strip()
+        entries = tree_entries(api, c.parents[0], c.sha)
+        if entries:
+            base = git("rev-parse", f"{c.parents[0]}^{{tree}}").strip()
+            got = api("POST", "git/trees", {"base_tree": base, "tree": entries})["sha"]
+            if got != tree:
+                raise Abort(f"API tree {got} != local tree {tree} of {c.sha[:12]}")
+        message = git("cat-file", "commit", c.sha).split("\n\n", 1)[1]
+        # No author/committer: GitHub only signs App commits without custom identity information.
+        new = api("POST", "git/commits", {"message": message, "tree": tree, "parents": [new_parent]})
+        if not new["verification"]["verified"]:
+            raise Abort(f"GitHub did not sign the commit for {c.sha[:12]}: {new['verification']['reason']}")
+        new_parent = new["sha"]
+
+    ref = quote(f"heads/{branch}", safe="/")
+    if remote_head:
+        api("PATCH", f"git/refs/{ref}", {"sha": new_parent, "force": False})
+    else:
+        api("POST", "git/refs", {"ref": f"refs/heads/{branch}", "sha": new_parent})
+    sync(local, remote, branch, up_merge, commits[-1].sha, new_parent)
+
+
+def sync(local, remote, branch, up_merge, old, new):
+    """Move the local branch from old to the published commit new, which has the same tree."""
+    try:
+        git("fetch", "-q", "--no-tags", remote, f"refs/heads/{branch}")  # for new's objects
+        if git("rev-parse", f"{new}^{{tree}}") != git("rev-parse", f"{old}^{{tree}}"):
+            raise Abort(f"{new[:12]} has a different tree than {old[:12]}")
+        if new != old:
+            git("update-ref", "-m", f"app-push: {remote}/{branch}", f"refs/heads/{local}", new, old)
+    except Abort as e:
+        cmd = shlex.join(["git", "fetch", remote, branch]) + " && " + \
+            shlex.join(["git", "update-ref", f"refs/heads/{local}", new, old])
+        raise Abort(f"{e}\n{remote}/{branch} was updated to {new}, but the local branch was not moved. "
+                    f"Once the cause is fixed: {cmd}") from None
+    if not up_merge:
+        git("config", f"branch.{local}.remote", remote)
+        git("config", f"branch.{local}.merge", f"refs/heads/{branch}")
+    print(f"{local} is now {new[:12]} = {remote}/{branch}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Abort as e:
+        sys.exit(f"git app-push: {e}")

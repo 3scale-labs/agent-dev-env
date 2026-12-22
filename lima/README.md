@@ -55,7 +55,7 @@ Every input can be overridden in the config (next section). Default commands run
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | gcloud CLI + your ADC and `config_default`, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `GCLOUD_CONFIG` (`cat ~/.config/gcloud/configurations/config_default`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
 | `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
-| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
+| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, [`git app-push`](#git-app-push-app-signed-commits) | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
 Notes:
@@ -71,6 +71,41 @@ Notes:
   `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
 - **jira**: acli prints a deprecation notice pointing to the "Teamwork Graph CLI"; it still works. Use an
   Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens), not acli's stored login.
+
+## git app-push: App-signed commits
+
+`lima/bin/git-app-push` (installed by the `gh` feature as `~/bin/git-app-push`) pushes the current branch so
+that the agent's commits show as **Verified**, signed by the GitHub App:
+
+```
+git app-push -n                     # plan: which commits go via git push, which via the API
+git app-push [REMOTE [BRANCH]]      # default: branch's upstream remote (else origin), same-name branch
+```
+
+- The default remote ignores `branch.*.pushRemote`/`remote.pushDefault` on purpose: after
+  `git switch -c x upstream/main` it creates `x` on `upstream`, where the App is installed. The remote's push
+  and fetch URLs must point at the same github.com repo.
+- Agent commits = unsigned (`%G?` is `N`) with author email == `git config app-push.agentEmail` (default
+  `user.email`; **on a human's machine that means all of your unsigned commits would be re-authored as the
+  bot**, check `-n` or set `app-push.agentEmail`). They are re-created with the REST git data API (blobs,
+  trees, commits) as the App; GitHub signs App commits only when no author/committer is given, so they are
+  authored by `<app>[bot]`, committed by `GitHub`, with the original message unchanged. GraphQL
+  `createCommitOnBranch` is not used: it has no file modes (executable bit, symlinks, submodules).
+- Commits before the first agent commit go via plain `git push`. A signed or non-agent commit after an agent
+  commit is refused (re-creating it would drop its signature/authorship); so are merge commits.
+- Each API commit's tree must equal the local commit's tree. All API commits are published with one
+  fast-forward-only ref update (`force: false`), so a concurrent remote change fails cleanly; nothing is ever
+  forced. A remote that is not an ancestor of HEAD is refused up front (rebase first).
+- Afterwards the local branch is moved to the new remote head with `git update-ref` (guarded by the old value).
+  Same tree, so index, working tree and uncommitted changes are untouched; this is the end state of a rebase
+  onto the new commits without any checkout. Upstream is set if the branch had none; an existing upstream is
+  left unchanged, as with plain `git push`. If this last step fails, the error prints the exact command to
+  finish it; re-running `git app-push` also does. A re-run syncs only if the remote holds exactly the
+  re-created commits (same trees and messages since the merge-base); any other divergence, e.g. a local
+  reword or squash, is refused with "rebase first".
+- Pushing to the remote's default branch is refused unless `--allow-default-branch`.
+- Auth is whatever `gh api` uses (the gh-wrapper's installation token); no token is printed or put in argv.
+  Locally `%G?` shows the re-created commits as `E` (GitHub's key not in your keyring); that is expected.
 
 ## Configuring inputs
 
@@ -143,7 +178,8 @@ Then `adev new vm hello` or `adev add vm hello`.
   session that runs the feature; nothing goes to `/etc/environment`, the Lima yaml or cloud-init/cidata.
   Secret inputs are written as files mode 0600 owned by the guest user (bob/codex/gcloud/claude/gh/acli files
   under `$HOME`, env files in `~/.bashrc.d/`) and never appear on a command line on host or guest.
-  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` (0644), `GH_WRAPPER` -> `~/bin/gh` (0755),
+  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` (0644), `GH_WRAPPER` -> `~/bin/gh` and `GIT_APP_PUSH` ->
+  `~/bin/git-app-push` (0755),
   `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
 - **The agent has passwordless sudo**, so in-VM file permissions are hygiene, not a boundary. Treat everything
   you give a VM as available to the agent and anything it runs.
