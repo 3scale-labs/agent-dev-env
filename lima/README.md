@@ -74,17 +74,18 @@ Notes:
 
 ## git app-push: App-signed commits
 
-`lima/bin/git-app-push` (installed by the `gh` feature as `~/bin/git-app-push`) pushes the current branch so
-that the agent's commits show as **Verified**, signed by the GitHub App:
+`lima/bin/git-app-push` (installed by the `gh` feature as `~/bin/git-app-push`) pushes the current branch (HEAD)
+to a GitHub branch so that the agent's commits show as **Verified**, signed by the GitHub App. `git app-push -h`
+(or `git-app-push --help`) is written for agents: how to prepare commits, what happens. `git app-push --help`
+would look for a man page instead.
 
 ```
-git app-push -n                     # plan: which commits go via git push, which via the API
-git app-push [REMOTE [BRANCH]]      # default: branch's upstream remote (else origin), same-name branch
+git app-push -n origin my-feature   # plan: which commits go via git push, which via the API
+git app-push origin my-feature      # push HEAD to my-feature on origin (created if missing)
 ```
 
-- The default remote ignores `branch.*.pushRemote`/`remote.pushDefault` on purpose: after
-  `git switch -c x upstream/main` it creates `x` on `upstream`, where the App is installed. The remote's push
-  and fetch URLs must point at the same github.com repo.
+- REMOTE and BRANCH are required: no guessing from upstream/pushRemote config, so the target is always
+  explicit. The remote's push and fetch URLs must point at the same github.com repo.
 - Agent commits = unsigned (`%G?` is `N`) with author email == `git config app-push.agentEmail` (default
   `user.email`; **on a human's machine that means all of your unsigned commits would be re-authored as the
   bot**, check `-n` or set `app-push.agentEmail`). They are re-created with the REST git data API (blobs,

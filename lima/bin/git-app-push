@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""git-app-push: push the current branch; re-create unsigned agent commits via the GitHub API.
-
-Usage: git app-push [-n] [--allow-default-branch] [REMOTE [BRANCH]]
-
-Commits of HEAD that the remote BRANCH lacks are pushed. Unsigned commits (%G? = N) authored by the agent
-(author email == `git config app-push.agentEmail`, default `user.email`) are re-created with the GitHub REST
-git data API as the GitHub App, which GitHub signs ("Verified"). Commits before the first agent commit go via
-plain `git push`. All API commits are published with one fast-forward-only ref update, then the local branch
-is moved to them (same trees, so index and working tree are untouched). Auth: `gh api` (the gh-wrapper).
-"""
+"""git-app-push: push HEAD to a GitHub branch; agent commits are re-created via the API, signed by the App."""
 import argparse
 import base64
 import json
@@ -19,6 +10,33 @@ import sys
 from typing import NamedTuple
 from urllib.parse import quote
 
+EPILOG = """\
+Examples:
+  git app-push -n origin my-feature    # plan: which commits go via git push, which via the API
+  git app-push origin my-feature       # push to my-feature on origin (created if missing)
+
+Preparing commits so they are re-created and signed:
+  - Be on a local branch (not detached); its name need not equal BRANCH.
+  - Commit as the agent: the author email must equal `git config app-push.agentEmail`
+    (default: user.email). Leave the commits unsigned.
+  - Linear history on top of REMOTE/BRANCH (if it exists), no merge commits. If the remote moved:
+    git fetch REMOTE BRANCH && git rebase FETCH_HEAD, then re-run.
+  - Human-authored or signed commits may only come before the agent commits, never after.
+  - Run -n first.
+
+What happens:
+  - Commits before the first agent commit go via plain git push; agent commits are re-created as
+    the GitHub App (author = the App's bot, committer = GitHub, message and trailers kept, trees
+    identical).
+  - The remote branch is updated fast-forward only; nothing is ever forced.
+  - The local branch is then moved to the re-created commits (index and working tree untouched);
+    its upstream is set to REMOTE/BRANCH if it had none.
+  - After the push the local commits are replaced by the re-created ones: new SHAs, so do not
+    reuse old SHAs (e.g. in messages or PR comments).
+  - Re-running is safe: an up-to-date branch is left alone and an interrupted sync is finished.
+  - The remote's default branch is refused unless --allow-default-branch.
+  - Auth: `gh api` and git's credential helper (the GitHub App gh-wrapper).
+"""
 GITHUB_URL_RE = re.compile(r"(?:(?:https|ssh)://(?:[^@/]+@)?|[^@/:]+@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?")
 
 
@@ -101,23 +119,20 @@ def tree_entries(api, parent, commit):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="git app-push", description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(prog="git app-push", epilog=EPILOG,
+                                description="push the current branch (HEAD) to BRANCH on REMOTE",
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-n", "--dry-run", action="store_true", help="show the plan, change nothing")
     p.add_argument("--allow-default-branch", action="store_true", help="allow pushing to the default branch")
-    p.add_argument("remote", nargs="?")
-    p.add_argument("branch", nargs="?")
+    p.add_argument("remote", metavar="REMOTE", help="git remote of the GitHub repo, e.g. origin")
+    p.add_argument("branch", metavar="BRANCH", help="branch to update on REMOTE, e.g. my-feature")
     args = p.parse_args(argv)
+    remote, branch = args.remote, args.branch
 
     local = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
     if local.returncode:
         raise Abort("HEAD is not on a branch (detached, or a rebase is in progress)")
     local = local.stdout.strip()
-    up_remote = git("config", "--default", "", f"branch.{local}.remote").strip()
-    up_merge = git("config", "--default", "", f"branch.{local}.merge").strip()
-    remote = args.remote or up_remote or "origin"
-    # Same-name branch like push.default=simple: an upstream of origin/main set by `git switch -c x origin/main`
-    # must not turn into a push to main.
-    branch = args.branch or local
     agent_email = git("config", "--default", "", "app-push.agentEmail").strip() or \
         git("config", "--default", "", "user.email").strip()
     if not agent_email:
@@ -146,7 +161,7 @@ def main(argv=None):
                 print(f"{remote}/{branch} ({remote_head[:12]}) holds the re-created commits of HEAD; "
                       + ("would sync the local branch to it" if args.dry_run else "syncing only"))
                 if not args.dry_run:
-                    sync(local, remote, branch, up_merge, git("rev-parse", "HEAD").strip(), remote_head)
+                    sync(local, remote, branch, git("rev-parse", "HEAD").strip(), remote_head)
                 return
             raise Abort(f"{remote}/{branch} ({remote_head[:12]}) is not an ancestor of HEAD; rebase first")
         rng = [f"{remote_head}..HEAD"]
@@ -173,7 +188,7 @@ def main(argv=None):
         git("push", "-q", "--no-follow-tags", remote, f"{prefix[-1].sha}:refs/heads/{branch}")
         remote_head = prefix[-1].sha
     if not via_api:
-        return sync(local, remote, branch, up_merge, remote_head, remote_head)
+        return sync(local, remote, branch, remote_head, remote_head)
 
     # Each API commit gets the local parent's tree as base_tree: it is on the server (pushed, or equal to
     # the tree of the API commit created just before, which is checked below).
@@ -198,10 +213,10 @@ def main(argv=None):
         api("PATCH", f"git/refs/{ref}", {"sha": new_parent, "force": False})
     else:
         api("POST", "git/refs", {"ref": f"refs/heads/{branch}", "sha": new_parent})
-    sync(local, remote, branch, up_merge, commits[-1].sha, new_parent)
+    sync(local, remote, branch, commits[-1].sha, new_parent)
 
 
-def sync(local, remote, branch, up_merge, old, new):
+def sync(local, remote, branch, old, new):
     """Move the local branch from old to the published commit new, which has the same tree."""
     try:
         git("fetch", "-q", "--no-tags", remote, f"refs/heads/{branch}")  # for new's objects
@@ -214,7 +229,7 @@ def sync(local, remote, branch, up_merge, old, new):
             shlex.join(["git", "update-ref", f"refs/heads/{local}", new, old])
         raise Abort(f"{e}\n{remote}/{branch} was updated to {new}, but the local branch was not moved. "
                     f"Once the cause is fixed: {cmd}") from None
-    if not up_merge:
+    if not git("config", "--default", "", f"branch.{local}.merge").strip():
         git("config", f"branch.{local}.remote", remote)
         git("config", f"branch.{local}.merge", f"refs/heads/{branch}")
     print(f"{local} is now {new[:12]} = {remote}/{branch}")

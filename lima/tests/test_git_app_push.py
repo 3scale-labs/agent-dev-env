@@ -43,6 +43,20 @@ class PlanTest(unittest.TestCase):
                 gap["plan"]([c("a", email="human@example.com", parents=parents)], AGENT)
 
 
+class CliTest(unittest.TestCase):
+    def test_remote_and_branch_are_required(self):
+        for argv in ([], ["-n"], ["-n", "origin"]):
+            with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()) as err:
+                gap["main"](argv)
+            self.assertEqual(cm.exception.code, 2, argv)
+            self.assertIn("required", err.getvalue())
+
+    def test_help_includes_epilog(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as out:
+            gap["main"](["--help"])
+        self.assertIn(gap["EPILOG"], out.getvalue())
+
+
 class RepoSlugTest(unittest.TestCase):
     def test_urls(self):
         for url in ("https://github.com/3scale/zync", "https://github.com/3scale/zync.git",
@@ -162,7 +176,7 @@ class SameTreeRerunTest(unittest.TestCase):
     def run_main(self, head, *args):
         self.git("update-ref", "refs/heads/feature", head)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            gap["main"](list(args))
+            gap["main"]([*args, "origin", "feature"])
         return out.getvalue()
 
     def test_dry_run_reports_but_does_not_sync(self):
