@@ -2,8 +2,8 @@
 # description: Base tools for all features: git jq tmux ripgrep, asdf + nodejs, podman and tmux config, ~/AGENTS.md
 # input AGENTS_MD = cat ../../virt-lightning/AGENTS.md
 
-ASDF_VERSION=v0.19.0
-NODEJS_VERSION=24.15.0
+# Node.js major: conservative, still-supported LTS line; the latest release of it is installed.
+NODEJS_MAJOR=24  # Maintenance LTS until 2028-04-30
 
 sudo dnf install -y git jq tmux ripgrep
 
@@ -18,7 +18,10 @@ case "$(uname -m)" in
   aarch64) arch=arm64 ;;
   *) echo "base: unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
-curl -fsSL "https://github.com/asdf-vm/asdf/releases/download/$ASDF_VERSION/asdf-$ASDF_VERSION-linux-$arch.tar.gz" \
+# releases/latest redirects to the latest tag; avoids the GitHub API rate limit
+asdf_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/asdf-vm/asdf/releases/latest)
+asdf_version=${asdf_url##*/}
+curl -fsSL "https://github.com/asdf-vm/asdf/releases/download/$asdf_version/asdf-$asdf_version-linux-$arch.tar.gz" \
   | sudo tar -xz -C /usr/local/bin asdf
 
 mkdir -p ~/.bashrc.d
@@ -31,8 +34,9 @@ EOF
 . ~/.bashrc.d/asdf.sh
 
 asdf plugin add nodejs
-asdf install nodejs "$NODEJS_VERSION"
-asdf set --home nodejs "$NODEJS_VERSION"
+nodejs_version=$(asdf latest nodejs "$NODEJS_MAJOR")
+asdf install nodejs "$nodejs_version"
+asdf set --home nodejs "$nodejs_version"
 
 cat > ~/.tmux.conf <<'EOF'
 setw -g mouse on

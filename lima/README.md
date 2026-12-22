@@ -53,7 +53,7 @@ Every input can be overridden in the config (next section). Default commands run
 
 | Feature | Sets up | Inputs (default command) |
 |---|---|---|
-| `base` | git jq tmux ripgrep, asdf + nodejs 24, podman short-name config, `~/.tmux.conf`, `~/AGENTS.md` | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
+| `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, `~/AGENTS.md` | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | gcloud CLI + your ADC and `config_default`, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `GCLOUD_CONFIG` (`cat ~/.config/gcloud/configurations/config_default`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
 | `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
