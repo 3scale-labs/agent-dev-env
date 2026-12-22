@@ -1,5 +1,7 @@
 # adev: disposable Lima VMs for coding agents
 
+New here? Start with [GETTING_STARTED.md](GETTING_STARTED.md).
+
 `adev` creates named, local Fedora VMs with [Lima](https://lima-vm.io) and provisions them with
 *features*: small bash scripts pushed over SSH. Credentials come from commands you choose
 (`op`, `bw`, `cat`, `printenv`, macOS `security`...), run on the host only when a feature needs them.
