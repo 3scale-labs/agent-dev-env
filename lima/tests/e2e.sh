@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end test of adev against real Lima. Creates and deletes the VM adev-e2e.
-# Needs the user-side sample from the README: ~/.config/adev/features/hello.sh verbatim
+# Needs the user-side sample from the README: lima/user-features/hello.sh verbatim
 # (this script exports a random HELLO_SECRET for it) and ~/.config/adev/config with
 # "HELLO_GREETING = echo overridden by config"; plus the host credentials the built-in
 # features read by default. If the config defines JIRA_TOKEN (and JIRA_SITE/JIRA_EMAIL), jira
@@ -10,8 +10,9 @@
 set -euo pipefail
 
 VM=adev-e2e
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
+REPO=$(cd "$(dirname "$0")/../.." && pwd -P)  # physical, like the paths adev prints
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/adev
+HELLO=$REPO/lima/user-features/hello.sh
 HOST_PORT=8765   # host loopback http.server
 GUEST_PORT=8766  # guest http.server (must not be forwarded to the host)
 START=$SECONDS
@@ -40,14 +41,12 @@ EOF
 }
 
 step "preconditions"
-cd "$REPO"  # ./.adev/features is on the search path: run from a known directory
-[[ ! -e .adev/features ]] || fail "$REPO/.adev/features exists and could shadow features"
 [[ -z ${ADEV_FEATURES_PATH:-} ]] || fail "unset ADEV_FEATURES_PATH; this test uses the default search path"
 command -v limactl >/dev/null || fail "limactl not on PATH"
 ! vm_exists || fail "VM $VM already exists; delete it first (adev rm $VM)"
-[[ -r $CONFIG/features/hello.sh ]] || fail "missing $CONFIG/features/hello.sh (README sample)"
-grep -q 'printenv HELLO_SECRET' "$CONFIG/features/hello.sh" \
-  || fail "$CONFIG/features/hello.sh is not the README sample (HELLO_SECRET = printenv HELLO_SECRET)"
+[[ -r $HELLO ]] || fail "missing $HELLO (README sample)"
+grep -q 'printenv HELLO_SECRET' "$HELLO" \
+  || fail "$HELLO is not the README sample (HELLO_SECRET = printenv HELLO_SECRET)"
 grep -qx 'HELLO_GREETING = echo overridden by config' "$CONFIG/config" \
   || fail "missing 'HELLO_GREETING = echo overridden by config' in $CONFIG/config"
 for f in ~/.config/gcloud/application_default_credentials.json ~/.config/gcloud/configurations/config_default \
@@ -81,8 +80,8 @@ step "adev features"
 # Discovery: the 6 built-ins plus the user's hello, each listed exactly once.
 [[ $(adev features | awk '{print $1}' | sort | tr '\n' ' ') == "base bob claude-local-vertex codex-from-local gh hello jira " ]] \
   || fail "adev features does not list exactly the 6 built-ins + hello"
-# hello comes from the user config dir, not from anywhere else.
-adev features | grep -qF "($CONFIG/features/hello.sh)" || fail "hello not discovered from $CONFIG/features"
+# hello comes from lima/user-features, not from anywhere else.
+adev features | grep -qF "($HELLO)" || fail "hello not discovered from $HELLO"
 pass "adev features lists base bob claude-local-vertex codex-from-local gh hello jira"
 
 step "adev new $VM --cpus 2 --memory 3 hello"
@@ -90,7 +89,7 @@ adev new "$VM" --cpus 2 --memory 3 hello || fail "adev new failed"
 # base always runs first and both features get a marker on success.
 [[ $(ls_features) == "base,hello" ]] || fail "markers after new: '$(ls_features)', want 'base,hello'"
 pass "markers base,hello"
-# Config overrides the feature default, and the user feature dir was used.
+# Config overrides the feature default, and the user-features copy was used.
 [[ $(adev ssh "$VM" 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "greeting not from config"
 pass "greeting = 'overridden by config'"
 # Secret files are 0600 and owned by the guest user (same name as the host user).

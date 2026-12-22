@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 REPO_FEATURES = HERE / "features"
+USER_FEATURES = HERE / "user-features"
 TEMPLATE = HERE / "adev.yaml"
 MARKER_DIR = "/var/lib/adev/done"
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
@@ -47,13 +48,10 @@ def config_dir():
 
 
 def feature_dirs():
-    """Feature search path, highest priority first; the repo's features always come last."""
-    env = os.environ.get("ADEV_FEATURES_PATH")
-    if env:
-        dirs = [Path(p) for p in env.split(os.pathsep) if p]
-    else:
-        dirs = [Path(".adev/features"), config_dir() / "features"]
-    return [d.resolve() for d in dirs + [REPO_FEATURES]]
+    """Feature search path, highest priority first: ADEV_FEATURES_PATH, user-features, built-ins."""
+    env = os.environ.get("ADEV_FEATURES_PATH", "")
+    dirs = [Path(p) for p in env.split(os.pathsep) if p]
+    return [d.resolve() for d in dirs + [USER_FEATURES, REPO_FEATURES]]
 
 
 def discover():

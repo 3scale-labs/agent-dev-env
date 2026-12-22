@@ -22,6 +22,8 @@ Requirements: Lima >= 2.0 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh
 ln -s "$PWD/lima/adev" ~/.local/bin/adev    # from the repo root; any dir on PATH works
 ```
 
+adev finds `lima/features/` and `lima/user-features/` next to the real (symlink-resolved) script.
+
 ## Usage
 
 | Command | What it does |
@@ -101,11 +103,12 @@ CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
 
 ## Writing a custom feature
 
-Features are found in, first match wins: `./.adev/features`, then `~/.config/adev/features`
-(`$XDG_CONFIG_HOME`), then the repo's `lima/features`. `ADEV_FEATURES_PATH` (`:`-separated) replaces the first
-two; the repo directory is always searched last. A user feature with a built-in's name shadows it.
+Put your features in `lima/user-features/`. It is git-ignored, so `git clean -xdf` deletes it: back it up, or
+keep your features in your own repo listed in `ADEV_FEATURES_PATH`. Search order, first match wins: the
+directories in `ADEV_FEATURES_PATH` (optional, `:`-separated, e.g. a team-shared features repo), then
+`lima/user-features/`, then the built-ins in `lima/features/`. A feature with a built-in's name shadows it.
 
-`~/.config/adev/features/hello.sh` (`mkdir -p ~/.config/adev/features` first):
+`lima/user-features/hello.sh`:
 
 ```bash
 #!/bin/bash

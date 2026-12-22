@@ -4,13 +4,16 @@ import importlib.util
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from unittest import mock
 
-# adev has no .py suffix, so load it explicitly.
+# adev has no .py suffix, so load it explicitly. No bytecode cache: its mtime+size check can serve a
+# stale lima/__pycache__/adev.*.pyc after a same-second, same-size edit of adev.
+sys.dont_write_bytecode = True
 ADEV_PATH = str(Path(__file__).resolve().parent.parent / "adev")
 _loader = SourceFileLoader("adev", ADEV_PATH)
 _spec = importlib.util.spec_from_loader("adev", _loader)
@@ -26,14 +29,13 @@ def write_feature(directory, name, body):
 
 
 class IsolatedTest(unittest.TestCase):
-    """Runs each test in an empty tmp cwd with fake user config and repo feature dirs."""
+    """Runs each test in an empty tmp cwd with fake config, user-features and built-in feature dirs."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.project = Path(".adev/features")  # relative: resolved against the tmp cwd
-        self.user = self.tmp / "config/adev/features"
+        self.user = self.tmp / "repo/user-features"
         self.repo = self.tmp / "repo/features"
 
         old_cwd = os.getcwd()
@@ -45,9 +47,10 @@ class IsolatedTest(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("ADEV_FEATURES_PATH", None)  # undone by env.stop
 
-        repo = mock.patch.object(adev, "REPO_FEATURES", self.repo)
-        repo.start()
-        self.addCleanup(repo.stop)
+        for attr, path in [("USER_FEATURES", self.user), ("REPO_FEATURES", self.repo)]:
+            patch = mock.patch.object(adev, attr, path)
+            patch.start()
+            self.addCleanup(patch.stop)
 
 
 class ParseFeatureTest(IsolatedTest):
@@ -76,34 +79,36 @@ class ParseFeatureTest(IsolatedTest):
 
 
 class DiscoveryTest(IsolatedTest):
-    def test_priority_project_user_repo(self):
-        for d, tag in [(self.project, "project"), (self.user, "user"), (self.repo, "repo")]:
-            write_feature(d, "all3", f"# description: {tag}\n")
-        write_feature(self.user, "user_repo", "# description: user\n")
-        write_feature(self.repo, "user_repo", "# description: repo\n")
-        write_feature(self.repo, "repo_only", "# description: repo\n")
+    def test_default_search_path_is_user_then_repo(self):
+        self.assertEqual(adev.feature_dirs(), [self.user.resolve(), self.repo.resolve()])
 
-        found = adev.find_features(["all3", "user_repo", "repo_only"])
-
-        self.assertEqual([f.description for f in found], ["project", "user", "repo"])
-
-    def test_env_path_replaces_user_dirs_and_keeps_repo(self):
+    def test_env_path_dirs_come_first_in_order(self):
         a, b = self.tmp / "a", self.tmp / "b"
         os.environ["ADEV_FEATURES_PATH"] = os.pathsep.join([str(a), str(b)])
-        write_feature(self.project, "shadowed", "# description: project\n")
-        write_feature(self.repo, "shadowed", "# description: repo\n")
-
-        self.assertEqual(adev.feature_dirs(), [a.resolve(), b.resolve(), self.repo.resolve()])
-        # The project dir is no longer searched, so the repo copy wins.
-        self.assertEqual(adev.find_features(["shadowed"])[0].description, "repo")
+        self.assertEqual(adev.feature_dirs(), [a.resolve(), b.resolve(), self.user.resolve(), self.repo.resolve()])
 
     def test_empty_env_path_means_unset(self):
         os.environ["ADEV_FEATURES_PATH"] = ""
-        self.assertEqual(adev.feature_dirs()[0], (self.tmp / self.project).resolve())
+        self.assertEqual(adev.feature_dirs(), [self.user.resolve(), self.repo.resolve()])
 
-    def test_project_feature_path_is_absolute(self):
+    def test_first_dir_wins_env_then_user_then_repo(self):
+        env = self.tmp / "team"
+        os.environ["ADEV_FEATURES_PATH"] = str(env)
+        for d, tag in [(env, "env"), (self.user, "user"), (self.repo, "repo")]:
+            write_feature(d, "all3", f"# description: {tag}\n")
+        # A user feature shadows a built-in of the same name.
+        write_feature(self.user, "builtin", "# description: user\n")
+        write_feature(self.repo, "builtin", "# description: repo\n")
+        write_feature(self.repo, "repo_only", "# description: repo\n")
+
+        found = adev.find_features(["all3", "builtin", "repo_only"])
+
+        self.assertEqual([f.description for f in found], ["env", "user", "repo"])
+
+    def test_relative_env_path_feature_path_is_absolute(self):
         # Feature default commands later run with cwd = the feature's directory.
-        write_feature(self.project, "p", "")
+        os.environ["ADEV_FEATURES_PATH"] = "rel"  # resolved against the tmp cwd
+        write_feature(Path("rel"), "p", "")
         self.assertTrue(adev.find_features(["p"])[0].path.is_absolute())
 
     def test_invalid_file_names_are_not_features(self):
