@@ -51,8 +51,8 @@ grep -q 'printenv HELLO_SECRET' "$HELLO" \
 HELLO=$(cd "$(dirname "$HELLO")" && pwd -P)/hello.sh
 grep -qx 'HELLO_GREETING = echo overridden by config' "$CONFIG/config" \
   || fail "missing 'HELLO_GREETING = echo overridden by config' in $CONFIG/config"
-for f in ~/.config/gcloud/application_default_credentials.json ~/.config/gcloud/configurations/config_default \
-         ~/.codex/auth.json ~/.codex/config.toml ~/.config/github-bot.pem; do
+for f in ~/.config/gcloud/application_default_credentials.json ~/.codex/auth.json \
+         ~/.codex/config.toml ~/.config/github-bot.pem; do
   [[ -r $f ]] || fail "host file $f (feature default input) not readable"
 done
 for v in BOBSHELL_API_KEY CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID GITHUB_APP_ID GITHUB_INSTALLATION_ID; do

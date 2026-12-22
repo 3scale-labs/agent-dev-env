@@ -55,7 +55,7 @@ Every input can be overridden in the config (next section). Default commands run
 |---|---|---|
 | `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, `~/AGENTS.md` | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
-| `claude-local-vertex` | gcloud CLI + your ADC and `config_default`, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `GCLOUD_CONFIG` (`cat ~/.config/gcloud/configurations/config_default`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
+| `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
 | `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
 | `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, [`git app-push`](#git-app-push-app-signed-commits) | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
@@ -64,8 +64,8 @@ Notes:
 - **bob** (Bob Shell 2.x): settings go to `~/.bob/settings/settings.json` (`session.maxTurns = 0`,
   `session.respectGitIgnore = false`, `licenseConsent = true`, which is what `bob --accept-license` stores);
   `/etc/bobshell` is no longer read by bob 2.x. Trust is in `~/.bob/trustedFolders.json`. bob updates itself.
-- **claude-local-vertex**: the gcloud CLI (~400 MB) is installed to match the virt-lightning example; Claude
-  itself only needs the ADC file. The guest's `config_default` gets `disable_prompts = True` added.
+- **claude-local-vertex**: no gcloud CLI; Claude Code only reads the ADC file, the project comes from
+  `ANTHROPIC_VERTEX_PROJECT_ID`. ADC from `gcloud auth application-default login` on the host.
 - **codex-from-local**: `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
   No `~/.codex/config.toml` on the host? Set `CODEX_CONFIG_TOML = echo '# empty'`. `[projects."/host/path"]`
   entries copied from the host are harmless in the guest. See the refresh-token warning under Security.
