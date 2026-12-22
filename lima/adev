@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """adev: disposable Lima VMs for coding agents, provisioned with feature scripts."""
 import argparse
+import configparser
 import os
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -35,14 +38,17 @@ def parse_feature(path):
     return Feature(path.stem, path, description, inputs)
 
 
+def config_dir():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "adev"
+
+
 def feature_dirs():
     """Feature search path, highest priority first; the repo's features always come last."""
     env = os.environ.get("ADEV_FEATURES_PATH")
     if env:
         dirs = [Path(p) for p in env.split(os.pathsep) if p]
     else:
-        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        dirs = [Path(".adev/features"), config_home / "adev/features"]
+        dirs = [Path(".adev/features"), config_dir() / "features"]
     return [d.resolve() for d in dirs + [REPO_FEATURES]]
 
 
@@ -62,6 +68,77 @@ def find_features(names):
     if unknown:
         raise SystemExit(f"adev: unknown feature(s): {', '.join(unknown)} (see 'adev features')")
     return [parse_feature(available[n]) for n in names]
+
+
+def load_config(path):
+    """Return {input name: command} from the [inputs] section of the optional config file."""
+    if not path.exists():
+        return {}
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str  # keep input names case-sensitive
+    try:
+        with open(path, encoding="utf-8") as fh:  # unlike parser.read(), surfaces OSError
+            parser.read_file(fh)
+    except (OSError, UnicodeDecodeError, configparser.Error) as e:
+        raise SystemExit(f"adev: config {path}: {e}") from None
+    return dict(parser["inputs"]) if parser.has_section("inputs") else {}
+
+
+def run_input(name, feature, cmd, cwd):
+    """Run an input command on the host. Error messages never contain its output."""
+    where = f"adev: input {name} (feature {feature})"
+    # stdin/stderr are inherited so password managers can prompt.
+    proc = subprocess.run(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE)
+    if proc.returncode != 0:
+        raise SystemExit(f"{where}: command failed (exit {proc.returncode}): {cmd}")
+    try:
+        value = proc.stdout.decode("utf-8").rstrip("\n")
+    except UnicodeDecodeError:
+        raise SystemExit(f"{where}: output is not UTF-8 text: {cmd}") from None
+    if not value:
+        raise SystemExit(f"{where}: command printed nothing: {cmd}")
+    if "\0" in value:
+        raise SystemExit(f"{where}: output contains NUL bytes: {cmd}")
+    return value
+
+
+def resolve_inputs(features, config_file):
+    """Resolve the inputs of the given features; the first feature declaring a name wins.
+
+    Config commands run in the config file's directory, feature defaults in the
+    feature's directory. Each (command, directory) runs at most once.
+    """
+    config = load_config(config_file)
+    values, cache = {}, {}
+    for f in features:
+        for name, default in f.inputs.items():
+            if name in values:
+                continue
+            if name in config:
+                cmd, cwd = config[name], config_file.parent
+            else:
+                cmd, cwd = default, f.path.parent
+            if not cmd:
+                raise SystemExit(f"adev: input {name} (feature {f.name}) needs a command"
+                                 f" in the [inputs] section of {config_file}")
+            if (cmd, cwd) not in cache:
+                cache[cmd, cwd] = run_input(name, f.name, cmd, cwd)
+            values[name] = cache[cmd, cwd]
+    return values
+
+
+def build_script(vm, feature, values):
+    """Guest script: inputs as shell variables, then the feature body in a subshell.
+
+    The subshell makes bash parse the whole body before running it, so commands
+    reading stdin cannot eat the rest of the script, and `exit` leaves only the body.
+    """
+    lines = ["set -euo pipefail", f"ADEV_VM={shlex.quote(vm)}", f"ADEV_FEATURE={shlex.quote(feature.name)}"]
+    # Plain assignments are not exported, unless the name is already an environment
+    # variable (HOME, PATH...): input names must not collide with those.
+    lines += [f"{name}={shlex.quote(values[name])}" for name in feature.inputs]
+    lines += ["(", feature.path.read_text(encoding="utf-8"), ") </dev/null", ""]
+    return "\n".join(lines)
 
 
 def cmd_features(args):
