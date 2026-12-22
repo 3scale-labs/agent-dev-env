@@ -10,7 +10,7 @@ New here? Start with [GETTING_STARTED.md](GETTING_STARTED.md).
 adev new myvm bob jira          # create + start "myvm", run base, bob, jira
 adev add myvm codex-from-local  # run more features later
 adev ssh myvm                   # shell
-adev ssh myvm 'claude -p "say ok"'
+adev ssh myvm claude -p "say ok"
 adev ls                         # VMs and their applied features
 adev rm myvm
 adev features                   # discoverable features
@@ -40,8 +40,9 @@ adev finds `lima/features/` and `lima/user-features/` next to the real (symlink-
 - `base` always runs first. A feature that fails stops the run; adev prints the `adev add ...` command to
   resume. A feature is marked applied (`/var/lib/adev/done/<feature>` in the guest) only when its last run
   succeeded.
-- `adev ssh NAME CMD...` has plain ssh semantics: the remote shell re-splits the words. Pass the command as
-  **one quoted string**: `adev ssh vm 'claude -p "say ok"'`.
+- `adev ssh NAME CMD...` keeps each argument as given, like `limactl shell` or `docker exec` (unlike plain ssh,
+  which re-splits them): `adev ssh vm claude -p "say ok"`. For pipes, `~`, `$VAR` or globs use a shell:
+  `adev ssh vm bash -c 'ls ~ | wc -l'`.
   Remote commands run through the guest's `~/.bashrc`, so PATH and `~/.bashrc.d/*` env are set.
 - Port forwarding from guest to host is disabled (see Security). To reach a dev server in the VM:
   `ssh -F "$(limactl list --format '{{.SSHConfigFile}}' NAME)" -L 8080:localhost:8080 lima-NAME`.

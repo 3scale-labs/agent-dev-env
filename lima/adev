@@ -262,9 +262,10 @@ def cmd_add(args):
 def cmd_ssh(args):
     ssh = ssh_argv(args.name)
     if args.cmd:
-        # Plain ssh semantics: the remote shell re-splits CMD.
+        # Like `limactl shell`/`docker exec`: each word stays one argument (ssh would re-split
+        # them in the remote shell). Shell syntax needs `bash -c '...'`.
         tty = ["-t"] if sys.stdin.isatty() else []
-        ssh = ssh[:1] + tty + ssh[1:] + ["--", *args.cmd]
+        ssh = ssh[:1] + tty + ssh[1:] + ["--", shlex.join(args.cmd)]
     os.execvp(ssh[0], ssh)
 
 
@@ -310,7 +311,7 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="re-run the named features even if applied")
     p.set_defaults(func=cmd_add)
 
-    p = sub.add_parser("ssh", help="open a shell or run CMD (one string, as with ssh) in a VM")
+    p = sub.add_parser("ssh", help="open a shell or run CMD (arguments kept as given) in a VM")
     p.add_argument("name")
     p.add_argument("cmd", nargs=argparse.REMAINDER, metavar="CMD")
     p.set_defaults(func=cmd_ssh)

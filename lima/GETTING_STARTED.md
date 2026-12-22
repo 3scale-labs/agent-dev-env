@@ -46,7 +46,7 @@ adev ssh myvm     # shell in the VM
 bob               # inside the VM
 ```
 
-Or directly: `adev ssh myvm bob`.
+Or directly: `adev ssh myvm bob`, or with a prompt: `adev ssh myvm bob -p "say hi"`.
 
 ## 5. More features
 

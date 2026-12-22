@@ -26,7 +26,7 @@ step() { echo; echo "=== ($((SECONDS - START))s) $*"; }
 port_free() { python3 -c 'import socket,sys; socket.socket().bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null; }
 vm_exists() { limactl list -q 2>/dev/null | grep -qx "$VM"; }
 # Exit status of a guest command that gets the e2e secret on stdin (never in argv).
-guest_rc_with_secret() { local rc=0; printenv HELLO_SECRET | adev ssh "$VM" "$1" || rc=$?; echo "$rc"; }
+guest_rc_with_secret() { local rc=0; printenv HELLO_SECRET | adev ssh "$VM" bash -c "$1" || rc=$?; echo "$rc"; }
 # Applied features of the VM, as printed by `adev ls`.
 ls_features() { adev ls | awk -v vm="$VM" '$1 == vm { print $3 }'; }
 # Exit 0 if the config file defines input $2 (same parser settings as adev; prints no value).
@@ -92,10 +92,10 @@ adev new "$VM" --cpus 2 --memory 3 hello || fail "adev new failed"
 [[ $(ls_features) == "base,hello" ]] || fail "markers after new: '$(ls_features)', want 'base,hello'"
 pass "markers base,hello"
 # Config overrides the feature default, and the user-features copy was used.
-[[ $(adev ssh "$VM" 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "greeting not from config"
+[[ $(adev ssh "$VM" bash -c 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "greeting not from config"
 pass "greeting = 'overridden by config'"
 # Secret files are 0600 and owned by the guest user (same name as the host user).
-[[ $(adev ssh "$VM" 'stat -c "%a %U" ~/.config/hello/secret') == "600 $USER" ]] || fail "secret file mode/owner"
+[[ $(adev ssh "$VM" bash -c 'stat -c "%a %U" ~/.config/hello/secret') == "600 $USER" ]] || fail "secret file mode/owner"
 pass "secret file is 600 $USER"
 # The secret arrives byte for byte (value + newline) without being printed.
 [[ $(guest_rc_with_secret 'cmp -s - ~/.config/hello/secret') == 0 ]] || fail "guest secret differs from host value"
@@ -117,14 +117,19 @@ rc=0; grep -raqF -D skip --exclude=basedisk --exclude=diffdisk -f "$TMP/secret" 
 [[ $rc == 1 ]] || fail "secret found in host $LIMA_DIR (or grep error, rc $rc)"
 pass "secret absent from host $LIMA_DIR (excluding disk images)"
 # mounts: [] -- no host directory is shared (findmnt exits 0 even with no match: test output).
-[[ -z $(adev ssh "$VM" 'findmnt -n -t virtiofs,9p,fuse.sshfs || :') ]] || fail "guest has host mounts"
+[[ -z $(adev ssh "$VM" bash -c 'findmnt -n -t virtiofs,9p,fuse.sshfs || :') ]] || fail "guest has host mounts"
 pass "no virtiofs/9p/sshfs mounts in guest"
+# adev ssh keeps argument boundaries (spaces, quotes, shell characters) like limactl shell.
+# shellcheck disable=SC2016  # $HOME must reach the guest unexpanded
+[[ $(adev ssh "$VM" printf '%s|' 'a b' "it's \"q\"" '$HOME' '*') == "a b|it's \"q\"|\$HOME|*|" ]] \
+  || fail "adev ssh did not keep argument boundaries"
+pass "adev ssh keeps argument boundaries"
 
 # Port forwarding is disabled: a guest server on 0.0.0.0 must not appear on host localhost.
-adev ssh "$VM" "nohup python3 -m http.server $GUEST_PORT </dev/null >/dev/null 2>&1 &"
+adev ssh "$VM" bash -c "nohup python3 -m http.server $GUEST_PORT </dev/null >/dev/null 2>&1 &"
 sleep 3
 # Control: the guest server is actually up, so a host failure below means "not forwarded".
-adev ssh "$VM" "curl -fs -o /dev/null --max-time 3 http://127.0.0.1:$GUEST_PORT" || fail "guest http.server not running"
+adev ssh "$VM" curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$GUEST_PORT" || fail "guest http.server not running"
 ! curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$GUEST_PORT" || fail "guest port $GUEST_PORT is forwarded to host"
 pass "guest port $GUEST_PORT not forwarded to host"
 
@@ -135,7 +140,7 @@ HTTP_PID=$!
 sleep 2
 # Control: the host server is up, so a guest failure means "blocked", not "not started".
 curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$HOST_PORT" || fail "host http.server not running"
-rc=0; adev ssh "$VM" "curl -fs -o /dev/null --max-time 3 http://host.lima.internal:$HOST_PORT" || rc=$?
+rc=0; adev ssh "$VM" curl -fs -o /dev/null --max-time 3 "http://host.lima.internal:$HOST_PORT" || rc=$?
 if [[ $(uname -s) == Darwin ]]; then
   [[ $rc != 0 ]] || fail "guest can reach host loopback on macOS"
   pass "guest cannot reach host loopback"
@@ -153,7 +158,7 @@ grep -qx -- '--> skip hello (applied)' <<<"$out" || fail "add hello did not skip
 grep -qx -- '--> skip base (applied)' <<<"$out" || fail "add hello did not skip base"
 pass "add skips applied hello and base"
 # --force really re-runs the named feature: a deleted output file comes back.
-adev ssh "$VM" 'rm ~/.config/hello/greeting'
+adev ssh "$VM" bash -c 'rm ~/.config/hello/greeting'
 if [[ -r /proc/self/cmdline ]]; then
   # Positive control for the argv scan: a process with the secret in argv is detected.
   bash -c 'sleep 3; :' "$HELLO_SECRET" &
@@ -177,7 +182,7 @@ else
 fi
 grep -qx -- '--> hello' "$TMP/force.log" || fail "add --force did not run hello"
 ! grep -q -- '--> base' "$TMP/force.log" || fail "add --force re-ran implicit base"
-[[ $(adev ssh "$VM" 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "--force did not recreate greeting"
+[[ $(adev ssh "$VM" bash -c 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "--force did not recreate greeting"
 pass "add --force re-ran hello only"
 
 step "adev add $VM claude-local-vertex codex-from-local gh bob"
@@ -185,17 +190,17 @@ adev add "$VM" claude-local-vertex codex-from-local gh bob || fail "adev add of 
 # One trivial real call per agent proves auth + env reached the tool through ~/.bashrc.d.
 # A reply is a line that is just "ok" (bob also echoes the prompt "say ok", which must not count).
 said_ok() { grep -qiE '^[[:space:]]*ok[[:space:].!]*$' <<<"$1"; }
-out=$(adev ssh "$VM" 'claude -p "say ok"') || fail "claude -p failed"
+out=$(adev ssh "$VM" claude -p "say ok") || fail "claude -p failed"
 echo "claude: $out"; said_ok "$out" || fail "claude did not answer ok"
 pass "claude -p"
-out=$(adev ssh "$VM" 'codex exec --skip-git-repo-check "say ok"') || fail "codex exec failed"
+out=$(adev ssh "$VM" codex exec --skip-git-repo-check "say ok") || fail "codex exec failed"
 echo "codex: $out"; said_ok "$out" || fail "codex did not answer ok"
 pass "codex exec"
-out=$(adev ssh "$VM" 'bob -p "say ok"') || fail "bob -p failed"
+out=$(adev ssh "$VM" bob -p "say ok") || fail "bob -p failed"
 echo "bob: $out"; said_ok "$out" || fail "bob did not answer ok"
 pass "bob -p"
 # The GitHub App installation token works (wrapper + PEM + ids); prints a repo count.
-out=$(adev ssh "$VM" 'gh api /installation/repositories --jq .total_count') || fail "gh api failed"
+out=$(adev ssh "$VM" gh api /installation/repositories --jq .total_count) || fail "gh api failed"
 echo "gh: $out"; [[ $out =~ ^[0-9]+$ ]] || fail "gh api did not print a repository count"
 pass "gh api /installation/repositories"
 
@@ -204,7 +209,7 @@ if config_has "$CONFIG/config" JIRA_TOKEN; then
   step "jira (positive: $CONFIG/config defines JIRA_TOKEN)"
   adev add "$VM" jira || fail "adev add jira failed"
   # The token from the user's secret command logs acli in.
-  adev ssh "$VM" 'acli jira project list --limit 1' || fail "acli jira project list failed"
+  adev ssh "$VM" acli jira project list --limit 1 || fail "acli jira project list failed"
   pass "acli jira project list"
   want="base,bob,claude-local-vertex,codex-from-local,gh,hello,jira"
 else
@@ -222,7 +227,7 @@ EOF
   [[ $rc != 0 ]] || fail "jira with a bogus token succeeded"
   [[ ,$(ls_features), != *,jira,* ]] || fail "jira marker written despite failure"
   # acli got installed, so the failure was the login, not the install.
-  adev ssh "$VM" 'command -v acli >/dev/null' || fail "acli not installed; failure was not the login"
+  adev ssh "$VM" bash -c 'command -v acli >/dev/null' || fail "acli not installed; failure was not the login"
   pass "jira with bogus token fails (rc $rc), acli installed, no marker"
 fi
 

@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -434,6 +435,34 @@ class CommandTest(IsolatedTest):
     def test_force_reruns_only_named_features(self):
         ran, _ = self.add("--force", "vm", "x", done={"base", "x"})
         self.assertEqual(ran, ["x"])
+
+
+class SshCommandTest(IsolatedTest):
+    def ssh(self, *argv, tty=False):
+        with mock.patch.object(adev, "ssh_argv", return_value=["ssh", "-F", "cfg", "lima-vm"]), \
+                mock.patch.object(adev.sys.stdin, "isatty", return_value=tty), \
+                mock.patch.object(adev.os, "execvp") as execvp:
+            adev.main(["ssh", "vm", *argv])
+        (file, argv), = [c.args for c in execvp.call_args_list]
+        self.assertEqual(file, argv[0])
+        return argv
+
+    def test_no_cmd_opens_shell(self):
+        self.assertEqual(self.ssh(), ["ssh", "-F", "cfg", "lima-vm"])
+
+    def test_cmd_words_stay_arguments_options_included(self):
+        # -p belongs to the remote command, not to adev.
+        argv = self.ssh("bob", "-p", "hello world", "it's \"quoted\"")
+        self.assertEqual(argv[:5], ["ssh", "-F", "cfg", "lima-vm", "--"])
+        (remote,) = argv[5:]  # ssh sends one string to the remote shell
+        self.assertEqual(shlex.split(remote), ["bob", "-p", "hello world", "it's \"quoted\""])
+
+    def test_shell_syntax_is_not_interpreted(self):
+        (remote,) = self.ssh("ls", "|", "wc", "-l")[5:]
+        self.assertEqual(remote, "ls '|' wc -l")
+
+    def test_tty_stdin_adds_t(self):
+        self.assertEqual(self.ssh("bob", tty=True), ["ssh", "-t", "-F", "cfg", "lima-vm", "--", "bob"])
 
 
 if __name__ == "__main__":
