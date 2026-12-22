@@ -12,7 +12,7 @@ set -euo pipefail
 VM=adev-e2e
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)  # physical, like the paths adev prints
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/adev
-HELLO=$REPO/lima/user-features/hello.sh
+HELLO=$REPO/lima/user-features/hello.sh  # made physical after the preconditions check it
 HOST_PORT=8765   # host loopback http.server
 GUEST_PORT=8766  # guest http.server (must not be forwarded to the host)
 START=$SECONDS
@@ -47,6 +47,8 @@ command -v limactl >/dev/null || fail "limactl not on PATH"
 [[ -r $HELLO ]] || fail "missing $HELLO (README sample)"
 grep -q 'printenv HELLO_SECRET' "$HELLO" \
   || fail "$HELLO is not the README sample (HELLO_SECRET = printenv HELLO_SECRET)"
+# adev prints resolved paths; lima/user-features may be a symlink.
+HELLO=$(cd "$(dirname "$HELLO")" && pwd -P)/hello.sh
 grep -qx 'HELLO_GREETING = echo overridden by config' "$CONFIG/config" \
   || fail "missing 'HELLO_GREETING = echo overridden by config' in $CONFIG/config"
 for f in ~/.config/gcloud/application_default_credentials.json ~/.config/gcloud/configurations/config_default \

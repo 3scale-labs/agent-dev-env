@@ -141,10 +141,16 @@ CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
 
 ## Writing a custom feature
 
-Put your features in `lima/user-features/`. It is git-ignored, so `git clean -xdf` deletes it: back it up, or
-keep your features in your own repo listed in `ADEV_FEATURES_PATH`. Search order, first match wins: the
-directories in `ADEV_FEATURES_PATH` (optional, `:`-separated, e.g. a team-shared features repo), then
-`lima/user-features/`, then the built-ins in `lima/features/`. A feature with a built-in's name shadows it.
+Keep your features outside the repo and link them in as `lima/user-features` (git-ignored, not created by the
+repo), so `git clean -xdf` cannot delete them. From the repo root:
+
+```
+mkdir -p ~/adev-features && ln -s ~/adev-features lima/user-features
+```
+
+Or list your directories in `ADEV_FEATURES_PATH` instead. Search order, first match wins: the directories in
+`ADEV_FEATURES_PATH` (optional, `:`-separated, e.g. a team-shared features repo), then `lima/user-features/`,
+then the built-ins in `lima/features/`. A feature with a built-in's name shadows it.
 
 `lima/user-features/hello.sh`:
 

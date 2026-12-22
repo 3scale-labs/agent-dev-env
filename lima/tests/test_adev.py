@@ -111,6 +111,12 @@ class DiscoveryTest(IsolatedTest):
         write_feature(Path("rel"), "p", "")
         self.assertTrue(adev.find_features(["p"])[0].path.is_absolute())
 
+    def test_missing_user_features_dir_is_fine(self):
+        # The repo does not create lima/user-features; users add it (or a symlink) themselves.
+        self.assertFalse(self.user.exists())
+        write_feature(self.repo, "base", "")
+        self.assertEqual(list(adev.discover()), ["base"])
+
     def test_invalid_file_names_are_not_features(self):
         write_feature(self.repo, "has space", "")
         write_feature(self.repo, "ok", "")
@@ -137,6 +143,16 @@ class FeaturesCommandTest(IsolatedTest):
             f"base  base tools  ({repo_path.resolve()})",
             f"dup   from user  ({user_path.resolve()})",
         ])
+
+    def test_without_user_features_dir(self):
+        self.assertFalse(self.user.exists())
+        repo_path = write_feature(self.repo, "base", "# description: base tools\n")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            adev.main(["features"])
+
+        self.assertEqual(out.getvalue().splitlines(), [f"base  base tools  ({repo_path.resolve()})"])
 
 
 class ResolveInputsTest(IsolatedTest):

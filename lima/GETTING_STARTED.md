@@ -57,7 +57,14 @@ Built-in features: [`features/`](features/); what each sets up and which inputs 
 
 ## 6. Your own feature
 
-Features in `lima/user-features/` (git-ignored) are found automatically. Example `lima/user-features/mysetup.sh`:
+Features in `lima/user-features/` are found automatically. Keep them outside the repo (so `git clean` cannot
+delete them) and link the directory in, from the repo root:
+
+```
+mkdir -p ~/adev-features && ln -s ~/adev-features lima/user-features
+```
+
+(Alternative: set `ADEV_FEATURES_PATH=~/adev-features`.) Example `~/adev-features/mysetup.sh`:
 
 ```bash
 #!/bin/bash
