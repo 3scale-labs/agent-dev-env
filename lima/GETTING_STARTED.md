@@ -71,11 +71,10 @@ Inputs are text, so the default command packs the host directory as base64 tar:
 #!/bin/bash
 # description: My agent skills (<name>/SKILL.md dirs) from the host, for Claude, Codex and Bob
 # input MYSKILLS_TAR = cd ~/.claude/skills && COPYFILE_DISABLE=1 tar --no-xattrs -chzf - . | base64
-# One copy in ~/.agents/skills (read by Codex and Bob), linked for Claude. Re-running replaces it.
-rm -rf ~/.agents/skills ~/.claude/skills
+# One copy in ~/.agents/skills (read by Codex and Bob), linked for Claude. Re-running updates it.
 mkdir -p ~/.agents/skills ~/.claude
 printf '%s\n' "$MYSKILLS_TAR" | base64 -d | tar -xzf - -C ~/.agents/skills
-ln -s ~/.agents/skills ~/.claude/skills
+ln -sfnT ~/.agents/skills ~/.claude/skills
 ```
 
 The default command runs on the host and reads `~/.claude/skills` (symlinks are followed; adev aborts if it
