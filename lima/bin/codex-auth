@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Print the host's Codex CLI credentials (auth.json content); default CODEX_AUTH_JSON input of codex-from-local.
+
+Reads $CODEX_HOME/auth.json (default ~/.codex). Without it, on macOS, reads the login Keychain item that
+codex writes with cli_auth_credentials_store = "keyring" or "auto" (codex-rs/login/src/auth/storage.rs):
+service "Codex Auth", account "cli|" + the first 16 hex digits of sha256(canonical CODEX_HOME path), value
+the same JSON as auth.json. macOS may ask you to allow `security` access to the item.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+SERVICE = "Codex Auth"
+SECURITY = "/usr/bin/security"
+HELP = ("set CODEX_AUTH_JSON in ~/.config/adev/config, or `CODEX_AUTH_JSON = echo none` there"
+        " and log in inside the VM (`codex login --device-auth`)")
+
+
+def codex_home():
+    return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+
+
+def keyring_account(home):
+    return "cli|" + hashlib.sha256(os.path.realpath(home).encode()).hexdigest()[:16]
+
+
+def decode_security_output(out):
+    """`security find-generic-password -w` prints the value as bare hex if it has non-printable bytes."""
+    text = out.decode().rstrip("\n")
+    if re.fullmatch(r"(?:[0-9a-fA-F]{2})+", text):
+        text = bytes.fromhex(text).decode()
+    json.loads(text)  # validate without ever printing the value
+    return text
+
+
+def fail(msg):
+    sys.exit(f"codex-auth: {msg}")
+
+
+def main():
+    home = codex_home()
+    auth_file = os.path.join(home, "auth.json")
+    if os.path.exists(auth_file):
+        with open(auth_file, "rb") as f:
+            sys.stdout.buffer.write(f.read())
+        return
+    account = keyring_account(home)
+    where = f'keyring item service "{SERVICE}", account "{account}"'
+    if sys.platform != "darwin":
+        fail(f"no {auth_file}; if codex keeps its login in the OS keyring ({where}), {HELP}")
+    proc = subprocess.run([SECURITY, "find-generic-password", "-s", SERVICE, "-a", account, "-w"],
+                          stdout=subprocess.PIPE)
+    if proc.returncode != 0:
+        fail(f"no {auth_file} and no Keychain {where} (logged in? features.secret_auth_storage?); {HELP}")
+    try:
+        sys.stdout.buffer.write(decode_security_output(proc.stdout).encode() + b"\n")
+    except ValueError:
+        fail(f"Keychain {where} is not the expected JSON; {HELP}")
+
+
+if __name__ == "__main__":
+    main()
