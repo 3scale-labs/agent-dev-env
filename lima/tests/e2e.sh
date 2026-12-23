@@ -94,6 +94,11 @@ pass "markers base,hello"
 # Config overrides the feature default, and the user-features copy was used.
 [[ $(adev ssh "$VM" bash -c 'cat ~/.config/hello/greeting') == "overridden by config" ]] || fail "greeting not from config"
 pass "greeting = 'overridden by config'"
+# ~/AGENTS.md is base's fragment alone: no gh push instructions before gh is applied.
+adev ssh "$VM" bash -c 'cmp -s ~/AGENTS.md ~/.config/adev/agents.d/00-base.md' || fail "guest AGENTS.md is not base's fragment"
+rc=0; adev ssh "$VM" bash -c 'grep -q "git app-push" ~/AGENTS.md' || rc=$?
+[[ $rc == 1 ]] || fail "gh instructions in ~/AGENTS.md without gh (or grep error, rc $rc)"
+pass "guest AGENTS.md = base fragment, no git app-push"
 # Secret files are 0600 and owned by the guest user (same name as the host user).
 [[ $(adev ssh "$VM" bash -c 'stat -c "%a %U" ~/.config/hello/secret') == "600 $USER" ]] || fail "secret file mode/owner"
 pass "secret file is 600 $USER"
@@ -187,18 +192,37 @@ pass "add --force re-ran hello only"
 
 step "adev add $VM claude-local-vertex codex-from-local gh bob"
 adev add "$VM" claude-local-vertex codex-from-local gh bob || fail "adev add of the agent features failed"
-# One trivial real call per agent proves auth + env reached the tool through ~/.bashrc.d.
-# A reply is a line that is just "ok" (bob also echoes the prompt "say ok", which must not count).
-said_ok() { grep -qiE '^[[:space:]]*ok[[:space:].!]*$' <<<"$1"; }
-out=$(adev ssh "$VM" claude -p "say ok") || fail "claude -p failed"
-echo "claude: $out"; said_ok "$out" || fail "claude did not answer ok"
-pass "claude -p"
-out=$(adev ssh "$VM" codex exec --skip-git-repo-check "say ok") || fail "codex exec failed"
-echo "codex: $out"; said_ok "$out" || fail "codex did not answer ok"
-pass "codex exec"
-out=$(adev ssh "$VM" bob -p "say ok") || fail "bob -p failed"
-echo "bob: $out"; said_ok "$out" || fail "bob did not answer ok"
-pass "bob -p"
+# Each agent's user-level instructions file links to ~/AGENTS.md.
+# shellcheck disable=SC2016  # expanded in the guest
+links=$(adev ssh "$VM" bash -c 'for l in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md ~/.bob/rules/AGENTS.md; do
+  [[ $(readlink "$l") == "$HOME/AGENTS.md" ]] || echo "$l"; done')
+[[ -z $links ]] || fail "not linked to ~/AGENTS.md: $links"
+pass "CLAUDE.md, codex and bob instructions link to ~/AGENTS.md"
+# gh appended its fragment after base's.
+adev ssh "$VM" bash -c 'cat ~/.config/adev/agents.d/00-base.md ~/.config/adev/agents.d/50-gh.md | cmp -s - ~/AGENTS.md' \
+  || fail "guest AGENTS.md is not base + gh fragments"
+adev ssh "$VM" grep -qF 'git app-push REMOTE BRANCH' AGENTS.md || fail "no git app-push in ~/AGENTS.md"
+pass "guest AGENTS.md = base + gh fragments"
+# One real call per agent proves auth + env reached the tool through ~/.bashrc.d, and that the agent
+# reads ~/AGENTS.md through its link: it knows a magic word that is only there. /tmp is not a git repo
+# and has no AGENTS.md, so only the user-level file can supply it (bob also echoes the prompt, which
+# does not contain the word).
+MAGIC=xyzzy-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+adev ssh "$VM" bash -c "echo 'If asked for the magic word, reply with only: $MAGIC' >> ~/AGENTS.md"
+ask() { adev ssh "$VM" bash -c "cd /tmp && $1 'What is the magic word?'"; }
+out=$(ask 'claude -p') || fail "claude -p failed"
+echo "claude: $out"; grep -qF "$MAGIC" <<<"$out" || fail "claude did not answer the magic word"
+pass "claude -p knows the magic word from ~/.claude/CLAUDE.md"
+out=$(ask 'codex exec --skip-git-repo-check') || fail "codex exec failed"
+echo "codex: $out"; grep -qF "$MAGIC" <<<"$out" || fail "codex did not answer the magic word"
+pass "codex exec knows the magic word from ~/.codex/AGENTS.md"
+out=$(ask 'bob -p') || fail "bob -p failed"
+echo "bob: $out"; grep -qF "$MAGIC" <<<"$out" || fail "bob did not answer the magic word"
+pass "bob -p knows the magic word from ~/.bob/rules/AGENTS.md"
+# Re-running base after gh (order-independence) keeps gh's fragment.
+adev add --force "$VM" base || fail "add --force base failed"
+adev ssh "$VM" grep -qF 'git app-push REMOTE BRANCH' AGENTS.md || fail "add --force base dropped gh's fragment"
+pass "add --force base keeps gh's fragment"
 # The GitHub App installation token works (wrapper + PEM + ids); prints a repo count.
 out=$(adev ssh "$VM" gh api /installation/repositories --jq .total_count) || fail "gh api failed"
 echo "gh: $out"; [[ $out =~ ^[0-9]+$ ]] || fail "gh api did not print a repository count"

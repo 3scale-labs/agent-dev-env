@@ -43,4 +43,8 @@ setw -g mouse on
 bind-key m set -g mouse \; display-message "Mouse: #{?mouse,on,off}"
 EOF
 
-printf '%s\n' "$AGENTS_MD" | install -m 644 /dev/stdin ~/AGENTS.md
+# ~/AGENTS.md is the concatenation of the fragments in agents.d (base, gh); every feature that
+# writes a fragment regenerates it, so re-running them in any order keeps the others' fragments.
+mkdir -p ~/.config/adev/agents.d
+printf '%s\n' "$AGENTS_MD" > ~/.config/adev/agents.d/00-base.md
+cat ~/.config/adev/agents.d/*.md | install -m 644 /dev/stdin ~/AGENTS.md

@@ -54,11 +54,11 @@ Every input can be overridden in the config (next section). Default commands run
 
 | Feature | Sets up | Inputs (default command) |
 |---|---|---|
-| `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, `~/AGENTS.md` | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
-| `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
+| `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, [`~/AGENTS.md`](#agent-instructions-agentsmd) | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
+| `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit, `~/.bob/rules/AGENTS.md -> ~/AGENTS.md` | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
-| `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
-| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, [`git app-push`](#git-app-push-app-signed-commits) | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
+| `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
+| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
 Notes:
@@ -74,6 +74,22 @@ Notes:
   `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
 - **jira**: acli prints a deprecation notice pointing to the "Teamwork Graph CLI"; it still works. Use an
   Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens), not acli's stored login.
+
+## Agent instructions: ~/AGENTS.md
+
+`~/AGENTS.md` (in the VM) holds the instructions every agent reads; each agent feature links its user-level
+instructions file to it:
+
+| Agent | File | Source |
+|---|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` | user memory |
+| Codex | `~/.codex/AGENTS.md` | `$CODEX_HOME/AGENTS.md`, global instructions |
+| Bob Shell | `~/.bob/rules/AGENTS.md` | every file in `~/.bob/rules/` is a global rule; `AGENTS.md` is read only from the workspace root |
+
+`~/AGENTS.md` is generated: it is the concatenation of `~/.config/adev/agents.d/*.md`, rewritten by every
+feature that adds a fragment: `base` writes `00-base.md` (`AGENTS_MD`), `gh` writes `50-gh.md` (use
+`git app-push`, see below). So `adev add --force VM base` after `gh` keeps the gh part. Edits to
+`~/AGENTS.md` itself are lost on the next such run; a custom feature can add its own fragment the same way.
 
 ## git app-push: App-signed commits
 
@@ -190,7 +206,7 @@ Then `adev new vm hello` or `adev add vm hello`.
   session that runs the feature; nothing goes to `/etc/environment`, the Lima yaml or cloud-init/cidata.
   Secret inputs are written as files mode 0600 owned by the guest user (bob/codex/gcloud/claude/gh/acli files
   under `$HOME`, env files in `~/.bashrc.d/`) and never appear on a command line on host or guest.
-  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` (0644), `GH_WRAPPER` -> `~/bin/gh` and `GIT_APP_PUSH` ->
+  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` and its fragment (0644), `GH_WRAPPER` -> `~/bin/gh` and `GIT_APP_PUSH` ->
   `~/bin/git-app-push` (0755),
   `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
 - **The agent has passwordless sudo**, so in-VM file permissions are hygiene, not a boundary. Treat everything
