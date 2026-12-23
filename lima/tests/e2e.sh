@@ -132,6 +132,8 @@ pass "no virtiofs/9p/sshfs mounts in guest"
 [[ $(adev ssh "$VM" printf '%s|' 'a b' "it's \"q\"" '$HOME' '*') == "a b|it's \"q\"|\$HOME|*|" ]] \
   || fail "adev ssh did not keep argument boundaries"
 pass "adev ssh keeps argument boundaries"
+adev ssh "$VM" grep -qx 'makestep 1.0 -1' /etc/chrony.conf || fail "base did not set chrony makestep 1.0 -1"
+pass "chrony always steps (makestep 1.0 -1)"
 # A skewed guest clock (as after host suspend/resume; breaks GitHub App JWTs) is reset to the host's
 # by Lima >= 2.1 within its 10 s sync interval; chrony alone would only slew 10 min over hours.
 skew=$(( $(adev ssh "$VM" bash -c 'sudo date -s "-10 min" >/dev/null && date +%s') - $(date +%s) ))

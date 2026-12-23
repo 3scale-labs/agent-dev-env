@@ -1,11 +1,19 @@
 #!/bin/bash
-# description: Base tools for all features: git jq tmux ripgrep, asdf + nodejs, podman and tmux config, ~/AGENTS.md
+# description: Base tools for all features: git jq tmux ripgrep, asdf + nodejs, podman and tmux config, chrony always steps, ~/AGENTS.md
 # input AGENTS_MD = cat ../AGENTS.md
 
 # Node.js major: conservative, still-supported LTS line; the latest release of it is installed.
 NODEJS_MAJOR=24  # Maintenance LTS until 2028-04-30
 
 sudo dnf install -y git jq tmux ripgrep
+
+# chrony steps the clock whenever it is off by > 1 s, not only in its first 3 updates (Fedora's
+# default). Lima already syncs the guest clock from the host; this covers other ways to run the VM.
+if ! grep -qx 'makestep 1.0 -1' /etc/chrony.conf; then
+  sudo sed -i 's/^makestep .*/makestep 1.0 -1/' /etc/chrony.conf
+  grep -qx 'makestep 1.0 -1' /etc/chrony.conf || { echo "base: no makestep line in /etc/chrony.conf" >&2; exit 1; }
+  sudo systemctl try-restart chronyd
+fi
 
 mkdir -p ~/.config/containers/registries.conf.d
 cat > ~/.config/containers/registries.conf.d/00-shortnames.conf <<'EOF'
