@@ -75,26 +75,21 @@ jobs:
 
     - name: Setup user namespaces for bubblewrap
       run: |
-        # Configure subuid and subgid for unprivileged user namespaces
-        USERNAME=$(whoami)
+        # Ubuntu >= 23.10 restricts unprivileged user namespaces via AppArmor
+        # (kernel.apparmor_restrict_unprivileged_userns=1). bwrap needs an
+        # AppArmor profile granting "userns" to create its sandbox.
+        # Ubuntu 26.04 ships the profile enabled in /etc/apparmor.d (apparmor
+        # package); Ubuntu 24.04 only ships it in extra-profiles
+        # (apparmor-profiles package), so install it from there if missing.
+        PROFILE=/etc/apparmor.d/bwrap-userns-restrict
+        if [ ! -f "$PROFILE" ]; then
+          sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$PROFILE"
+        fi
+        # (Re)load the profile; -r replaces it if already loaded
+        sudo apparmor_parser -r "$PROFILE"
 
-        # Add subuid mapping (100000 UIDs starting from 100000)
-        # echo "$USERNAME:100000:65536" | sudo tee -a /etc/subuid
-
-        # Add subgid mapping (100000 GIDs starting from 100000)
-        # echo "$USERNAME:100000:65536" | sudo tee -a /etc/subgid
-
-        # Enable unprivileged user namespaces (should already be enabled on Ubuntu)
-        # echo "kernel.unprivileged_userns_clone=1" | sudo tee -a /etc/sysctl.conf
-        # sudo sysctl -p
-
-        # Setup AppArmor profile for bubblewrap user namespaces
-        sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap
-        sudo apparmor_parser /etc/apparmor.d/bwrap
-
-        # Verify setup
-        cat /etc/subuid
-        cat /etc/subgid
+        # Verify bwrap can create an unprivileged user namespace
+        bwrap --unshare-all --ro-bind / / true
 
     - name: Setup test environment
       run: |
