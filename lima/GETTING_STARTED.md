@@ -77,8 +77,7 @@ printf '%s\n' "$MYSKILLS_TAR" | base64 -d | tar -xzf - -C ~/.bob/skills
 ```
 
 The default command runs on the host and reads `~/.bob/skills` (symlinks are followed; adev aborts if it
-does not exist). Skills elsewhere? Add a line under the existing `[inputs]` section of `~/.config/adev/config` (a second `[inputs]`
-header is an error), e.g.:
+does not exist). Skills elsewhere? Add a line under `[inputs]` in `~/.config/adev/config`, e.g.:
 
 ```ini
 MYSKILLS_TAR = cd ~/my-skills && COPYFILE_DISABLE=1 tar --no-xattrs -chzf - . | base64
