@@ -2,7 +2,7 @@
 
 ## 1. Install Lima and adev
 
-Install Lima (>= 2.0): https://lima-vm.io/docs/installation/ (macOS: `brew install lima`; Linux: Homebrew or the
+Install Lima (>= 2.3): https://lima-vm.io/docs/installation/ (macOS: `brew install lima`; Linux: Homebrew or the
 release tarball, **plus QEMU**, e.g. `sudo dnf install qemu-kvm` / `sudo apt install qemu-system qemu-utils`).
 Also needed: Python >= 3.9 and `ssh`.
 
