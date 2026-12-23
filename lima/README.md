@@ -164,6 +164,8 @@ CODEX_CONFIG_TOML = op read "op://Private/Codex/config.toml"
 
 - 1Password: `op read "op://VAULT/ITEM/FIELD"`. Bitwarden: `bw get password ITEM` / `bw get notes ITEM`
   (needs an unlocked session, `BW_SESSION`).
+  macOS Keychain: `security find-generic-password -s NAME -w` (values with line breaks or non-ASCII characters
+  come back hex-encoded). Store: `security add-generic-password -s NAME -a "$USER" -w` (`-w` last prompts).
   Literal values (non-secret only; the command is visible in the host process list and the config file):
   `echo VALUE`. Files: `cat PATH`. Environment: `printenv VAR`.
 - Commands run with `sh` on the host, with your stdin/stderr, so password managers can prompt.
