@@ -35,13 +35,11 @@ cat > ~/.config/adev/agents.d/50-gh.md <<'EOF'
 
 ## GitHub
 
-- `gh` is pre-authenticated as a GitHub App; git over https uses the same credentials.
+- `gh` is pre-authenticated as a GitHub App; git over https uses the same credentials, and your git
+  identity is the App's bot (keep it).
 - Push with `git app-push REMOTE BRANCH`, not plain `git push`: it re-creates your commits as the App,
   so they show as Verified. Read `git app-push -h` before committing (unsigned commits, linear
   history) and run `git app-push -n REMOTE BRANCH` (dry run) first.
-- Your git identity is preconfigured as the App's bot (`git config --global user.name`/`user.email`);
-  do not change it: only unsigned commits whose author email equals `app-push.agentEmail` (default
-  `user.email`) are re-created.
 - Pushed commits get new SHAs and the local branch is moved to them; do not reuse the old SHAs.
 EOF
 cat ~/.config/adev/agents.d/*.md | install -m 644 /dev/stdin ~/AGENTS.md
