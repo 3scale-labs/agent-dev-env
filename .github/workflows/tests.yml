@@ -160,7 +160,7 @@ jobs:
         python3 -c "import yaml; yaml.safe_load(open('virt-lightning/virt-lightning-example.yaml'))"
 
   lima:
-    name: Lima unit tests (Python ${{ matrix.python }})
+    name: Lima unit tests (Python ${{ matrix.python }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -172,6 +172,9 @@ jobs:
             os: ubuntu-24.04
           - python: '3.x'
             os: ubuntu-latest
+          # Apple Silicon only; also runs BuildScriptTest under macOS's bash 3.2.
+          - python: '3.x'
+            os: macos-latest
 
     steps:
     - name: Checkout code
