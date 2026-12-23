@@ -53,13 +53,15 @@ grep -q 'printenv HELLO_SECRET' "$HELLO" \
 HELLO=$(cd "$(dirname "$HELLO")" && pwd -P)/hello.sh
 grep -qx 'HELLO_GREETING = echo overridden by config' "$CONFIG/config" \
   || fail "missing 'HELLO_GREETING = echo overridden by config' in $CONFIG/config"
-for f in ~/.config/gcloud/application_default_credentials.json ~/.codex/auth.json \
-         ~/.codex/config.toml "${GITHUB_APP_KEY:-}"; do
+for f in ~/.config/gcloud/application_default_credentials.json "${CODEX_HOME:-$HOME/.codex}/config.toml" \
+         "${GITHUB_APP_KEY:-}"; do
   [[ -r $f ]] || fail "host file $f (feature default input) not readable"
 done
 for v in BOBSHELL_API_KEY CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_APP_KEY; do
   printenv "$v" >/dev/null || fail "host env var $v (feature default input) not set"
 done
+# Helper-based default (output discarded: never printed).
+"$REPO/lima/bin/codex-auth" >/dev/null || fail "lima/bin/codex-auth (CODEX_AUTH_JSON default) failed"
 port_free "$HOST_PORT" || fail "host port $HOST_PORT is in use"
 # A host listener on GUEST_PORT would make the port-forward check fail for the wrong reason.
 port_free "$GUEST_PORT" || fail "host port $GUEST_PORT is in use"
@@ -216,6 +218,11 @@ links=$(adev ssh "$VM" bash -c 'for l in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md 
   [[ $(readlink "$l") == "$HOME/AGENTS.md" ]] || echo "$l"; done')
 [[ -z $links ]] || fail "not linked to ~/AGENTS.md: $links"
 pass "CLAUDE.md, codex and bob instructions link to ~/AGENTS.md"
+# The guest has no keyring: the copied config.toml must select file storage, exactly once.
+store=$(adev ssh "$VM" bash -c 'grep "^[[:space:]]*cli_auth_credentials_store" ~/.codex/config.toml')
+[[ $store == 'cli_auth_credentials_store = "file"  # set by adev' ]] \
+  || fail "guest ~/.codex/config.toml does not force file credential storage (once): $store"
+pass "guest codex config forces file credential storage"
 # gh appended its fragment after base's.
 adev ssh "$VM" bash -c 'cat ~/.config/adev/agents.d/00-base.md ~/.config/adev/agents.d/50-gh.md | cmp -s - ~/AGENTS.md' \
   || fail "guest AGENTS.md is not base + gh fragments"

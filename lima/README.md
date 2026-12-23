@@ -65,7 +65,7 @@ Every input can be overridden in the config (next section). Default commands run
 | `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, chrony `makestep 1.0 -1`, [`~/AGENTS.md`](#agent-instructions-agentsmd) | `AGENTS_MD` (`cat ../AGENTS.md`, i.e. [`lima/AGENTS.md`](AGENTS.md)) |
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit, `~/.bob/rules/AGENTS.md -> ~/AGENTS.md` | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
-| `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
+| `codex-from-local` | Codex CLI with your Codex login (`auth.json`) and `config.toml` (forced to file credential storage), `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` ([`../bin/codex-auth`](bin/codex-auth): `$CODEX_HOME/auth.json`, default `~/.codex`; else the macOS Keychain), `CODEX_CONFIG_TOML` (`cat "${CODEX_HOME:-$HOME/.codex}/config.toml"`) |
 | `gh` | gh, [`lima/bin/gh-wrapper`](bin/gh-wrapper) as `~/bin/gh` (GitHub App auth), PEM, git credential helper, git identity = the App's bot, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../bin/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat "$GITHUB_APP_KEY"`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`): one consistent set from the host env |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
@@ -76,8 +76,12 @@ Notes:
 - **claude-local-vertex**: no gcloud CLI; Claude Code only reads the ADC file, the project comes from
   `ANTHROPIC_VERTEX_PROJECT_ID`. ADC from `gcloud auth application-default login` on the host.
 - **codex-from-local**: `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
-  No `~/.codex/config.toml` on the host? Set `CODEX_CONFIG_TOML = echo '# empty'`. `[projects."/host/path"]`
-  entries copied from the host are harmless in the guest. See the refresh-token warning under Security.
+  No `~/.codex/config.toml` on the host? Set `CODEX_CONFIG_TOML = echo '# empty'`.
+  Host codex with `cli_auth_credentials_store = "keyring"`/`"auto"` has no `auth.json`: on macOS `codex-auth` reads
+  codex's Keychain item instead (macOS may ask to allow access); elsewhere set `CODEX_AUTH_JSON` yourself.
+  To log in separately instead, set `CODEX_AUTH_JSON = echo none` and run `codex login --device-auth` in the VM.
+  `[projects."/host/path"]` entries copied from the host are harmless in the guest; host paths elsewhere (MCP
+  `command`, `notify`) need an override. See the refresh-token warning under Security.
 - **gh**: git uses the helper `!gh auth git-credential`, which resolves to the wrapper only in shells that source
   `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
   The global git identity is the App's bot user, looked up when the feature runs (GraphQL `viewer` with the
@@ -225,8 +229,8 @@ Then `adev new vm hello` or `adev add vm hello`. A practical example, copying yo
   and `GIT_APP_PUSH` -> `~/bin/git-app-push` (0755), `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
 - **The agent has passwordless sudo**, so in-VM file permissions are hygiene, not a boundary. Treat everything
   you give a VM as available to the agent and anything it runs.
-- **Codex refresh token**: `codex-from-local` copies `auth.json`, which holds a refresh token shared by host and
-  VM. When either side rotates it, the other may be logged out (`codex login` again, or
+- **Codex refresh token**: `codex-from-local` copies the login (`auth.json`), which holds a refresh token shared
+  by host and VM. When either side rotates it, the other may be logged out (`codex login` again, or
   `adev add --force VM codex-from-local`).
 - **Input commands run on the host with your user's privileges.** Only use features and configs you trust.
 - **Isolation from the host** (`lima/adev.yaml`): no host directories are mounted (`mounts: []`), no
