@@ -70,27 +70,20 @@ Every input can be overridden in the config (next section). Default commands run
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
 Notes:
-- **bob** (Bob Shell 2.x): settings go to `~/.bob/settings/settings.json` (`session.maxTurns = 0`,
-  `session.respectGitIgnore = false`, `licenseConsent = true`, which is what `bob --accept-license` stores);
-  `/etc/bobshell` is no longer read by bob 2.x. Trust is in `~/.bob/trustedFolders.json`. bob updates itself.
-- **claude-local-vertex**: no gcloud CLI; Claude Code only reads the ADC file, the project comes from
-  `ANTHROPIC_VERTEX_PROJECT_ID`. ADC from `gcloud auth application-default login` on the host.
-- **codex-from-local**: `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
-  The host's `~/.codex/config.toml` is not copied (it can hold MCP servers, commands, tokens); the claude and
-  bob features don't copy host settings either. The guest runs on codex defaults with no `config.toml`.
-  The VM has no keyring: a host login kept in the OS keyring (`cli_auth_credentials_store = "keyring"`, or
-  `"auto"` where a keyring exists, e.g. macOS; no `auth.json`) or in memory (`"ephemeral"`) can't be copied,
-  and the feature fails early; set `cli_auth_credentials_store = "file"` on the host and `codex login` again,
-  or override `CODEX_AUTH_JSON`. See the refresh-token warning under Security.
-- **gh**: git uses the helper `!gh auth git-credential`, which resolves to the wrapper only in shells that source
-  `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
-  The global git identity is the App's bot user, looked up when the feature runs (GraphQL `viewer` with the
-  installation token): `user.name` = `<app-slug>[bot]`, `user.email` =
-  `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com` (the bot *user* id, not the App id). That is the
-  author GitHub gives commits re-created by `git app-push`, and, as `user.email`, the default
-  `app-push.agentEmail`, so the agent's own commits are the ones re-created.
-- **jira**: acli prints a deprecation notice pointing to the "Teamwork Graph CLI"; it still works. Use an
-  Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens), not acli's stored login.
+- **bob** (Bob Shell 2.x): settings in `~/.bob/settings/settings.json` (also `session.respectGitIgnore = false`),
+  trust in `~/.bob/trustedFolders.json`. bob updates itself.
+- **claude-local-vertex**: create the ADC file on the host with `gcloud auth application-default login`. The VM
+  has no gcloud CLI; the project comes only from `ANTHROPIC_VERTEX_PROJECT_ID`.
+- **codex-from-local**: the host's `~/.codex/config.toml` is not copied (MCP servers, tokens); the guest runs on
+  codex defaults. `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
+  The VM has no keyring, so a host login without `auth.json` (`cli_auth_credentials_store = "keyring"`, `"auto"`
+  where a keyring exists, e.g. macOS, or `"ephemeral"`) fails early: set `cli_auth_credentials_store = "file"`
+  on the host and `codex login` again, or override `CODEX_AUTH_JSON`. Refresh token: see Security.
+- **gh**: git's credential helper `!gh auth git-credential` reaches the wrapper only in shells that source
+  `~/.bashrc` (`adev ssh` shells and commands do). Git identity: `user.name` = `<app-slug>[bot]`, `user.email` =
+  `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com` (the bot *user* id, not the App id).
+- **jira**: `JIRA_TOKEN` is an Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens),
+  not acli's stored login. acli's deprecation notice pointing to the "Teamwork Graph CLI" is harmless.
 
 ## Agent instructions: ~/AGENTS.md
 
