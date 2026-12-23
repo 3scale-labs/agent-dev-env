@@ -64,29 +64,31 @@ Features in `lima/user-features/` are found automatically. Keep them outside the
 mkdir -p ~/adev-features && ln -s ~/adev-features lima/user-features
 ```
 
-Example `~/adev-features/mysetup.sh`:
+Example `~/adev-features/myskills.sh`: copies your agent skills (`<name>/SKILL.md` directories) into the VM.
+Inputs are text, so the default command packs the host directory as base64 tar:
 
 ```bash
 #!/bin/bash
-# description: My git identity and htop
-# input GIT_USER_NAME = git config user.name
-# input GIT_USER_EMAIL = git config user.email
-git config --global user.name "$GIT_USER_NAME"
-git config --global user.email "$GIT_USER_EMAIL"
-sudo dnf install -y htop
+# description: My agent skills (<name>/SKILL.md dirs) from the host, for Claude, Codex and Bob
+# input MYSKILLS_TAR = cd ~/.claude/skills && COPYFILE_DISABLE=1 tar -chzf - . | base64
+# One copy in ~/.agents/skills (read by Codex and Bob), linked for Claude. Re-running replaces it.
+rm -rf ~/.agents/skills ~/.claude/skills
+mkdir -p ~/.agents/skills ~/.claude
+printf '%s\n' "$MYSKILLS_TAR" | base64 -d | tar -xzf - -C ~/.agents/skills
+ln -s ~/.agents/skills ~/.claude/skills
 ```
 
-Defaults are commands run on the host (here: your host's git identity; adev aborts if it is unset). To override,
-add lines under the existing `[inputs]` section of `~/.config/adev/config` (a second `[inputs]` header is an
-error), e.g.:
+The default command runs on the host and reads `~/.claude/skills` (adev aborts if it does not exist). Skills
+elsewhere? Add a line under the existing `[inputs]` section of `~/.config/adev/config` (a second `[inputs]`
+header is an error), e.g.:
 
 ```ini
-GIT_USER_EMAIL = echo jane@example.com
+MYSKILLS_TAR = cd ~/my-skills && COPYFILE_DISABLE=1 tar -chzf - . | base64
 ```
 
 ```
-adev features            # lists mysetup
-adev add myvm mysetup
+adev features            # lists myskills
+adev add myvm myskills   # after changing your skills: adev add --force myvm myskills
 ```
 
 Header format, variables and rules: [Writing a custom feature](README.md#writing-a-custom-feature).

@@ -183,7 +183,8 @@ printf '%s\n' "$HELLO_GREETING" > ~/.config/hello/greeting
 printf '%s\n' "$HELLO_SECRET" | install -m 600 /dev/stdin ~/.config/hello/secret
 ```
 
-Then `adev new vm hello` or `adev add vm hello`.
+Then `adev new vm hello` or `adev add vm hello`. A practical example, copying your agent skills into the VM
+(a directory passed as a base64 tar input): [GETTING_STARTED step 6](GETTING_STARTED.md#6-your-own-feature).
 
 - File name `NAME.sh`, NAME matching `[A-Za-z0-9_.-]+`. Only the leading comment block is parsed:
   `# description: TEXT` and `# input VAR = COMMAND` (`VAR` matches `[A-Z_][A-Z0-9_]*`; empty COMMAND = required).
