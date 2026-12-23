@@ -55,3 +55,9 @@ build-iPhoneSimulator/
 
 # Used by RuboCop. Remote config files pulled in from inherit_from directive.
 # .rubocop-https?--*
+
+# Python bytecode (lima/adev tests)
+__pycache__/
+
+# User features: keep them outside the repo, symlink here (no trailing slash: also matches a symlink)
+/lima/user-features

@@ -1,0 +1,71 @@
+name: Lima VM smoke test
+
+# Boots a real Fedora VM with Lima/QEMU (KVM) and runs lima/tests/smoke.sh: base plus a
+# throwaway feature, no secrets. Only when Lima code or this workflow changes.
+on:
+  push:
+    branches: [ main, develop ]
+    paths: [ 'lima/**', '.github/workflows/lima-smoke.yml' ]
+  pull_request:
+    paths: [ 'lima/**', '.github/workflows/lima-smoke.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lima-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LIMA_VERSION: 2.3.1
+  LIMA_SHA256: 7689effbf7725295236084c620d8f6c53e3a5a8d262f14c92fd2e19459e51f13  # lima-2.3.1-Linux-x86_64.tar.gz
+
+jobs:
+  smoke:
+    name: Lima VM smoke test (QEMU/KVM, Fedora)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    # Same as lima-vm/lima's hack/install-qemu.sh; `usermod -aG kvm` does not take effect on GHA.
+    - name: Install QEMU and enable KVM
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ovmf qemu-system-x86 qemu-utils
+        sudo modprobe kvm
+        sudo chown "$USER" /dev/kvm
+        qemu-system-x86_64 --version
+
+    - name: Install Lima ${{ env.LIMA_VERSION }}
+      run: |
+        tarball=lima-$LIMA_VERSION-Linux-x86_64.tar.gz
+        curl -fsSLO "https://github.com/lima-vm/lima/releases/download/v$LIMA_VERSION/$tarball"
+        echo "$LIMA_SHA256  $tarball" | sha256sum -c -
+        sudo tar -xzf "$tarball" -C /usr/local
+        rm "$tarball"
+        limactl --version
+
+    # The image digest comes from the Fedora template embedded in the pinned Lima release.
+    - name: Get Fedora image digest
+      id: image
+      run: |
+        digest=$(limactl template copy --fill lima/adev.yaml - \
+          | limactl yq '.images[] | select(.arch == "x86_64") | .digest')
+        [[ $digest == sha256:* ]] || { echo "unexpected digest '$digest'" >&2; exit 1; }
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        echo "Fedora image digest: $digest"
+
+    - name: Cache Fedora image
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/lima/download
+        key: lima-image-x86_64-${{ steps.image.outputs.digest }}
+
+    - name: Run smoke test
+      run: bash lima/tests/smoke.sh
