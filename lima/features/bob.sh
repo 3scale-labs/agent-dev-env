@@ -25,4 +25,4 @@ set_json ~/.bob/settings/settings.json '.licenseConsent = true | .session.maxTur
 set_json ~/.bob/trustedFolders.json '.version = 1 | .folders[$home] = "TRUST_FOLDER"' --arg home "$HOME"
 # bob reads every file in ~/.bob/rules/ as global rules; AGENTS.md only from the workspace root.
 mkdir -p ~/.bob/rules
-ln -sfn ~/AGENTS.md ~/.bob/rules/AGENTS.md
+ln -sfnT ~/AGENTS.md ~/.bob/rules/AGENTS.md

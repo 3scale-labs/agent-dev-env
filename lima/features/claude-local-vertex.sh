@@ -16,7 +16,7 @@ printf '%s\n' "$GCLOUD_ADC" | install -D -m 600 /dev/stdin ~/.config/gcloud/appl
 curl -fsSL https://claude.ai/install.sh | bash
 
 mkdir -p ~/.claude
-ln -sfn ~/AGENTS.md ~/.claude/CLAUDE.md
+ln -sfnT ~/AGENTS.md ~/.claude/CLAUDE.md
 install -m 600 /dev/stdin ~/.claude/settings.json <<'EOF'
 {
   "permissions": {

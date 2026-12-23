@@ -10,7 +10,7 @@ asdf reshim nodejs
 printf '%s\n' "$CODEX_AUTH_JSON" | install -D -m 600 /dev/stdin ~/.codex/auth.json
 printf '%s\n' "$CODEX_CONFIG_TOML" | install -D -m 600 /dev/stdin ~/.codex/config.toml
 # Codex reads global instructions from $CODEX_HOME/AGENTS.md (default ~/.codex).
-ln -sfn ~/AGENTS.md ~/.codex/AGENTS.md
+ln -sfnT ~/AGENTS.md ~/.codex/AGENTS.md
 
 cat >&2 <<EOF
 WARNING: codex-from-local copied the host's ~/.codex/auth.json, which holds a refresh token.

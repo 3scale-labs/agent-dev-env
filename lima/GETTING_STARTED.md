@@ -70,7 +70,7 @@ Inputs are text, so the default command packs the host directory as base64 tar:
 ```bash
 #!/bin/bash
 # description: My agent skills (<name>/SKILL.md dirs) from the host, for Claude, Codex and Bob
-# input MYSKILLS_TAR = cd ~/.claude/skills && COPYFILE_DISABLE=1 tar -chzf - . | base64
+# input MYSKILLS_TAR = cd ~/.claude/skills && COPYFILE_DISABLE=1 tar --no-xattrs -chzf - . | base64
 # One copy in ~/.agents/skills (read by Codex and Bob), linked for Claude. Re-running replaces it.
 rm -rf ~/.agents/skills ~/.claude/skills
 mkdir -p ~/.agents/skills ~/.claude
@@ -78,12 +78,12 @@ printf '%s\n' "$MYSKILLS_TAR" | base64 -d | tar -xzf - -C ~/.agents/skills
 ln -s ~/.agents/skills ~/.claude/skills
 ```
 
-The default command runs on the host and reads `~/.claude/skills` (adev aborts if it does not exist). Skills
-elsewhere? Add a line under the existing `[inputs]` section of `~/.config/adev/config` (a second `[inputs]`
+The default command runs on the host and reads `~/.claude/skills` (symlinks are followed; adev aborts if it
+does not exist). Skills elsewhere? Add a line under the existing `[inputs]` section of `~/.config/adev/config` (a second `[inputs]`
 header is an error), e.g.:
 
 ```ini
-MYSKILLS_TAR = cd ~/my-skills && COPYFILE_DISABLE=1 tar -chzf - . | base64
+MYSKILLS_TAR = cd ~/my-skills && COPYFILE_DISABLE=1 tar --no-xattrs -chzf - . | base64
 ```
 
 ```

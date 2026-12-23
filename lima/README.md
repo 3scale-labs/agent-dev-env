@@ -198,7 +198,7 @@ Then `adev new vm hello` or `adev add vm hello`. A practical example, copying yo
 - Never put a value in argv. Write secrets with the builtin printf:
   `printf '%s\n' "$X" | install -D -m 600 /dev/stdin ~/path`. Inputs are text (no NUL bytes).
 - Make it re-runnable: write whole files (`cat >`, `install`), never append with `>>`; use `mkdir -p`,
-  `ln -sfn`, `dnf install -y`, `git config` (replaces values). Put env settings in `~/.bashrc.d/NAME.sh`.
+  `ln -sfnT`, `dnf install -y`, `git config` (replaces values). Put env settings in `~/.bashrc.d/NAME.sh`.
 - Exit status 0 (including `exit 0`) = success, marker written; non-zero = failed, re-run later with `adev add`.
 
 ## Security notes
@@ -207,9 +207,8 @@ Then `adev new vm hello` or `adev add vm hello`. A practical example, copying yo
   session that runs the feature; nothing goes to `/etc/environment`, the Lima yaml or cloud-init/cidata.
   Secret inputs are written as files mode 0600 owned by the guest user (bob/codex/gcloud/claude/gh/acli files
   under `$HOME`, env files in `~/.bashrc.d/`) and never appear on a command line on host or guest.
-  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` and its fragment (0644), `GH_WRAPPER` -> `~/bin/gh` and `GIT_APP_PUSH` ->
-  `~/bin/git-app-push` (0755),
-  `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
+  Non-secret exceptions: `AGENTS_MD` -> `~/AGENTS.md` and its fragment (0644), `GH_WRAPPER` -> `~/bin/gh`
+  and `GIT_APP_PUSH` -> `~/bin/git-app-push` (0755), `JIRA_SITE`/`JIRA_EMAIL` on acli's argv.
 - **The agent has passwordless sudo**, so in-VM file permissions are hygiene, not a boundary. Treat everything
   you give a VM as available to the agent and anything it runs.
 - **Codex refresh token**: `codex-from-local` copies `auth.json`, which holds a refresh token shared by host and
