@@ -65,7 +65,7 @@ Every input can be overridden in the config (next section). Default commands run
 | `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, chrony `makestep 1.0 -1`, [`~/AGENTS.md`](#agent-instructions-agentsmd) | `AGENTS_MD` (`cat ../AGENTS.md`, i.e. [`lima/AGENTS.md`](AGENTS.md)) |
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit, `~/.bob/rules/AGENTS.md -> ~/AGENTS.md` | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
-| `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`, fails early if missing or not a JSON object), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`, fails early if it sets `cli_auth_credentials_store` to `keyring`/`ephemeral`) |
+| `codex-from-local` | Codex CLI with your `~/.codex/auth.json`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`, fails early if missing or not a JSON object) |
 | `gh` | gh, [`lima/bin/gh-wrapper`](bin/gh-wrapper) as `~/bin/gh` (GitHub App auth), PEM, git credential helper, git identity = the App's bot, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../bin/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat "$GITHUB_APP_KEY"`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`): one consistent set from the host env |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
@@ -76,10 +76,12 @@ Notes:
 - **claude-local-vertex**: no gcloud CLI; Claude Code only reads the ADC file, the project comes from
   `ANTHROPIC_VERTEX_PROJECT_ID`. ADC from `gcloud auth application-default login` on the host.
 - **codex-from-local**: `codex exec` needs `--skip-git-repo-check` outside a git repo (e.g. in `$HOME`).
-  No `~/.codex/config.toml` on the host? Set `CODEX_CONFIG_TOML = echo '# empty'`. The VM has no keyring: a host
-  login kept only in the OS keyring (`cli_auth_credentials_store = "keyring"`, no `auth.json`) or in memory
-  (`"ephemeral"`) is not copied; use `"file"` or `"auto"` on the host and `codex login` again, or override the inputs. `[projects."/host/path"]` entries copied from the host
-  are harmless in the guest. See the refresh-token warning under Security.
+  The host's `~/.codex/config.toml` is not copied (it can hold MCP servers, commands, tokens); the claude and
+  bob features don't copy host settings either. The guest runs on codex defaults with no `config.toml`.
+  The VM has no keyring: a host login kept in the OS keyring (`cli_auth_credentials_store = "keyring"`, or
+  `"auto"` where a keyring exists, e.g. macOS; no `auth.json`) or in memory (`"ephemeral"`) can't be copied,
+  and the feature fails early; set `cli_auth_credentials_store = "file"` on the host and `codex login` again,
+  or override `CODEX_AUTH_JSON`. See the refresh-token warning under Security.
 - **gh**: git uses the helper `!gh auth git-credential`, which resolves to the wrapper only in shells that source
   `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
   The global git identity is the App's bot user, looked up when the feature runs (GraphQL `viewer` with the
@@ -157,7 +159,6 @@ BOBSHELL_API_KEY = bw get password bob-api-key
 GITHUB_APP_PEM = bw get notes github-app-pem
 GCLOUD_ADC = cat ./gcloud-adc.json
 ANTHROPIC_VERTEX_PROJECT_ID = printenv MY_VERTEX_PROJECT
-CODEX_CONFIG_TOML = op read "op://Private/Codex/config.toml"
 ```
 
 - 1Password: `op read "op://VAULT/ITEM/FIELD"`. Bitwarden: `bw get password ITEM` / `bw get notes ITEM`

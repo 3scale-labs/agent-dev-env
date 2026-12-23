@@ -54,7 +54,7 @@ HELLO=$(cd "$(dirname "$HELLO")" && pwd -P)/hello.sh
 grep -qx 'HELLO_GREETING = echo overridden by config' "$CONFIG/config" \
   || fail "missing 'HELLO_GREETING = echo overridden by config' in $CONFIG/config"
 for f in ~/.config/gcloud/application_default_credentials.json ~/.codex/auth.json \
-         ~/.codex/config.toml "${GITHUB_APP_KEY:-}"; do
+         "${GITHUB_APP_KEY:-}"; do
   [[ -r $f ]] || fail "host file $f (feature default input) not readable"
 done
 for v in BOBSHELL_API_KEY CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_APP_KEY; do
@@ -210,6 +210,9 @@ pass "add --force re-ran hello only"
 
 step "adev add $VM claude-local-vertex codex-from-local gh bob"
 adev add "$VM" claude-local-vertex codex-from-local gh bob || fail "adev add of the agent features failed"
+# The host's config.toml (MCP servers, tokens) must not leak into the guest.
+! adev ssh "$VM" bash -c 'test -e ~/.codex/config.toml' || fail "guest has a .codex/config.toml"
+pass "no ~/.codex/config.toml in the guest (codex runs on defaults)"
 # Each agent's user-level instructions file links to ~/AGENTS.md.
 # shellcheck disable=SC2016  # expanded in the guest
 links=$(adev ssh "$VM" bash -c 'for l in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md ~/.bob/rules/AGENTS.md; do
