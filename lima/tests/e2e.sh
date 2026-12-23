@@ -102,9 +102,11 @@ adev ssh "$VM" bash -c 'cmp -s ~/AGENTS.md ~/.config/adev/agents.d/00-base.md' |
 rc=0; adev ssh "$VM" bash -c 'grep -qF "git app-push REMOTE BRANCH" ~/AGENTS.md' || rc=$?
 [[ $rc == 1 ]] || fail "gh instructions in ~/AGENTS.md without gh (or grep error, rc $rc)"
 pass "guest AGENTS.md = base fragment, no git app-push"
-# Secret files are 0600 and owned by the guest user (same name as the host user).
-[[ $(adev ssh "$VM" bash -c 'stat -c "%a %U" ~/.config/hello/secret') == "600 $USER" ]] || fail "secret file mode/owner"
-pass "secret file is 600 $USER"
+# Secret files are 0600 and owned by the guest user (usually the host user name, but Lima
+# uses "lima" for host names that are not valid Linux user names).
+guest_user=$(adev ssh "$VM" id -un)
+[[ $(adev ssh "$VM" bash -c 'stat -c "%a %U" ~/.config/hello/secret') == "600 $guest_user" ]] || fail "secret file mode/owner"
+pass "secret file is 600 $guest_user"
 # The secret arrives byte for byte (value + newline) without being printed.
 [[ $(guest_rc_with_secret 'cmp -s - ~/.config/hello/secret') == 0 ]] || fail "guest secret differs from host value"
 pass "guest secret matches host value"
