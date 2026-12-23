@@ -15,6 +15,8 @@ CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/adev
 HELLO=$REPO/lima/user-features/hello.sh
 HOST_PORT=8765   # host loopback http.server
 GUEST_PORT=8766  # guest http.server (must not be forwarded to the host)
+# Public repo cloned in the guest for a `git app-push -n` (dry run: nothing is ever pushed).
+DRY_RUN_REPO=https://github.com/3scale-labs/agent-dev-env.git
 START=$SECONDS
 # No tty on stdin: `adev ssh` would add -t, and a pty turns output newlines into \r\n.
 exec </dev/null
@@ -228,6 +230,27 @@ pass "add --force base keeps gh's fragment"
 out=$(adev ssh "$VM" gh api /installation/repositories --jq .total_count) || fail "gh api failed"
 echo "gh: $out"; [[ $out =~ ^[0-9]+$ ]] || fail "gh api did not print a repository count"
 pass "gh api /installation/repositories"
+# The git identity is the App's bot user: <app-slug>[bot] and <bot user id>+<login>@users.noreply.github.com,
+# the id cross-checked with REST (gh looked it up via GraphQL) and not the App id.
+name=$(adev ssh "$VM" git config --global user.name) || fail "no git user.name"
+email=$(adev ssh "$VM" git config --global user.email) || fail "no git user.email"
+[[ $name =~ ^[a-z0-9-]+\[bot\]$ ]] || fail "git user.name '$name' is not <app-slug>[bot]"
+id=$(adev ssh "$VM" gh api "/users/${name%'[bot]'}%5Bbot%5D" --jq .id) || fail "gh api /users/$name failed"
+[[ $id =~ ^[0-9]+$ && $id != "$GITHUB_APP_ID" ]] || fail "bot user id '$id' is not a number distinct from the App id"
+[[ $email == "$id+$name@users.noreply.github.com" ]] || fail "git user.email '$email' is not the bot's noreply address"
+pass "git identity $name <$email>"
+# git app-push re-creates a commit made with that identity, but not a human's (dry run, new branch
+# name that is never created; the clone is deleted).
+# shellcheck disable=SC2016  # expanded in the guest
+out=$(adev ssh "$VM" bash -c 'set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; cd "$d"
+  git clone -q "$1" r && cd r
+  git commit -q --allow-empty --author "Human <human@example.com>" -m "adev-e2e human"
+  git commit -q --allow-empty -m "adev-e2e agent"
+  git app-push -n origin adev-e2e-dry-run-never-pushed' _ "$DRY_RUN_REPO") || fail "git app-push -n failed"
+echo "$out"
+grep -qE '^  push  [0-9a-f]{12}  adev-e2e human$' <<<"$out" || fail "human commit not planned for git push"
+grep -qE '^  API   [0-9a-f]{12}  adev-e2e agent$' <<<"$out" || fail "agent commit not planned for the API"
+pass "git app-push -n: agent commit via API, human commit via push"
 
 want="base,bob,claude-local-vertex,codex-from-local,gh,hello"
 if config_has "$CONFIG/config" JIRA_TOKEN; then

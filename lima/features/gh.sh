@@ -19,6 +19,20 @@ printf 'export %s=%q\n' \
   GITHUB_INSTALLATION_ID "$GITHUB_INSTALLATION_ID" \
   GITHUB_APP_KEY "$HOME/.config/github-bot.pem" \
   | install -m 600 /dev/stdin ~/.bashrc.d/gh.sh
+# A token cached for previous inputs (another App or installation) must not be reused.
+rm -f ~/.cache/gh-app-token.json
+
+# Commit as the App's bot user: the author git-app-push's re-created commits get anyway, and the
+# default app-push.agentEmail (user.email). GraphQL viewer is the bot for an installation token.
+read -r bot_login bot_id < <(GITHUB_APP_ID=$GITHUB_APP_ID GITHUB_INSTALLATION_ID=$GITHUB_INSTALLATION_ID \
+  GITHUB_APP_KEY=$HOME/.config/github-bot.pem ~/bin/gh api graphql -f query='{viewer{login databaseId}}' \
+  --jq '.data.viewer | "\(.login) \(.databaseId)"')
+if [[ $bot_login != *'[bot]' || ! $bot_id =~ ^[0-9]+$ ]]; then
+  echo "gh: unexpected App bot identity '$bot_login' '$bot_id'" >&2
+  exit 1
+fi
+git config --global user.name "$bot_login"
+git config --global user.email "$bot_id+$bot_login@users.noreply.github.com"
 
 # What `gh auth setup-git` writes, but idempotent, offline, and with `!gh` (the wrapper on
 # PATH) instead of the absolute path of the real gh. The empty helper resets inherited ones.
@@ -37,8 +51,9 @@ cat > ~/.config/adev/agents.d/50-gh.md <<'EOF'
 - Push with `git app-push REMOTE BRANCH`, not plain `git push`: it re-creates your commits as the App,
   so they show as Verified. Read `git app-push -h` before committing (author email, unsigned commits,
   linear history) and run `git app-push -n REMOTE BRANCH` (dry run) first.
-- Set a git identity before committing (`git config --global user.name`/`user.email`); only unsigned
-  commits whose author email equals `app-push.agentEmail` (default `user.email`) are re-created.
+- Your git identity is preconfigured as the App's bot (`git config --global user.name`/`user.email`);
+  do not change it: only unsigned commits whose author email equals `app-push.agentEmail` (default
+  `user.email`) are re-created.
 - Pushed commits get new SHAs and the local branch is moved to them; do not reuse the old SHAs.
 EOF
 cat ~/.config/adev/agents.d/*.md | install -m 644 /dev/stdin ~/AGENTS.md

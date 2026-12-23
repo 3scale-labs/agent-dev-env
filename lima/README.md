@@ -58,7 +58,7 @@ Every input can be overridden in the config (next section). Default commands run
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit, `~/.bob/rules/AGENTS.md -> ~/AGENTS.md` | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
 | `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
-| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
+| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, git identity = the App's bot, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
 Notes:
@@ -72,6 +72,11 @@ Notes:
   entries copied from the host are harmless in the guest. See the refresh-token warning under Security.
 - **gh**: git uses the helper `!gh auth git-credential`, which resolves to the wrapper only in shells that source
   `~/.bashrc` (`~/bin` first on PATH, `GITHUB_*` exported). `adev ssh` shells and commands do.
+  The global git identity is the App's bot user, looked up when the feature runs (GraphQL `viewer` with the
+  installation token): `user.name` = `<app-slug>[bot]`, `user.email` =
+  `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com` (the bot *user* id, not the App id). That is the
+  author GitHub gives commits re-created by `git app-push`, and, as `user.email`, the default
+  `app-push.agentEmail`, so the agent's own commits are the ones re-created.
 - **jira**: acli prints a deprecation notice pointing to the "Teamwork Graph CLI"; it still works. Use an
   Atlassian API token (https://id.atlassian.com/manage-profile/security/api-tokens), not acli's stored login.
 
@@ -106,11 +111,12 @@ git app-push origin my-feature      # push HEAD to my-feature on origin (created
 - REMOTE and BRANCH are required: no guessing from upstream/pushRemote config, so the target is always
   explicit. The remote's push and fetch URLs must point at the same github.com repo.
 - Agent commits = unsigned (`%G?` is `N`) with author email == `git config app-push.agentEmail` (default
-  `user.email`; **on a human's machine that means all of your unsigned commits would be re-authored as the
-  bot**, check `-n` or set `app-push.agentEmail`). They are re-created with the REST git data API (blobs,
-  trees, commits) as the App; GitHub signs App commits only when no author/committer is given, so they are
-  authored by `<app>[bot]`, committed by `GitHub`, with the original message unchanged. GraphQL
-  `createCommitOnBranch` is not used: it has no file modes (executable bit, symlinks, submodules).
+  `user.email`, in the VM the App bot's, see the gh notes above; **on a human's machine that means all of
+  your unsigned commits would be re-authored as the bot**, check `-n` or set `app-push.agentEmail`). They
+  are re-created with the REST git data API (blobs, trees, commits) as the App; GitHub signs App commits
+  only when no author/committer is given, so they are authored by `<app>[bot]`, committed by `GitHub`, with
+  the original message unchanged. GraphQL `createCommitOnBranch` is not used: it has no file modes
+  (executable bit, symlinks, submodules).
 - Commits before the first agent commit go via plain `git push`. A signed or non-agent commit after an agent
   commit is refused (re-creating it would drop its signature/authorship); so are merge commits.
 - Each API commit's tree must equal the local commit's tree. All API commits are published with one
