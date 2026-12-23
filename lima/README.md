@@ -54,11 +54,11 @@ Every input can be overridden in the config (next section). Default commands run
 
 | Feature | Sets up | Inputs (default command) |
 |---|---|---|
-| `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, [`~/AGENTS.md`](#agent-instructions-agentsmd) | `AGENTS_MD` (`cat ../../virt-lightning/AGENTS.md`) |
+| `base` | git jq tmux ripgrep, asdf (latest) + nodejs 24 (latest 24.x), podman short-name config, `~/.tmux.conf`, [`~/AGENTS.md`](#agent-instructions-agentsmd) | `AGENTS_MD` (`cat ../AGENTS.md`, i.e. [`lima/AGENTS.md`](AGENTS.md)) |
 | `bob` | IBM Bob Shell, API key, license consent, `$HOME` trusted, no turn limit, `~/.bob/rules/AGENTS.md -> ~/AGENTS.md` | `BOBSHELL_API_KEY` (`printenv BOBSHELL_API_KEY`) |
 | `claude-local-vertex` | your gcloud ADC file, Vertex env, Claude Code, `~/.claude/settings.json` allow-list, `~/.claude/CLAUDE.md -> ~/AGENTS.md` | `GCLOUD_ADC` (`cat ~/.config/gcloud/application_default_credentials.json`), `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` (`printenv` of the same name) |
 | `codex-from-local` | Codex CLI with your `~/.codex/auth.json` and `config.toml`, `~/.codex/AGENTS.md -> ~/AGENTS.md` | `CODEX_AUTH_JSON` (`cat ~/.codex/auth.json`), `CODEX_CONFIG_TOML` (`cat ~/.codex/config.toml`) |
-| `gh` | gh, `virt-lightning/gh-wrapper` as `~/bin/gh` (GitHub App auth), PEM, git credential helper, git identity = the App's bot, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../../virt-lightning/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat ~/.config/github-bot.pem`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`) |
+| `gh` | gh, [`lima/bin/gh-wrapper`](bin/gh-wrapper) as `~/bin/gh` (GitHub App auth), PEM, git credential helper, git identity = the App's bot, [`git app-push`](#git-app-push-app-signed-commits) and how to use it in `~/AGENTS.md` | `GH_WRAPPER` (`cat ../bin/gh-wrapper`), `GIT_APP_PUSH` (`cat ../bin/git-app-push`), `GITHUB_APP_PEM` (`cat "$GITHUB_APP_KEY"`), `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID` (`printenv`): one consistent set from the host env |
 | `jira` | Atlassian CLI `acli`, logged in to Jira | `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_TOKEN` (required, no default) |
 
 Notes:

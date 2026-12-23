@@ -1,8 +1,8 @@
 #!/bin/bash
-# description: GitHub CLI and git over https as a GitHub App (virt-lightning/gh-wrapper as ~/bin/gh), git-app-push
-# input GH_WRAPPER = cat ../../virt-lightning/gh-wrapper
+# description: GitHub CLI and git over https as a GitHub App (bin/gh-wrapper as ~/bin/gh), git-app-push
+# input GH_WRAPPER = cat ../bin/gh-wrapper
 # input GIT_APP_PUSH = cat ../bin/git-app-push
-# input GITHUB_APP_PEM = cat ~/.config/github-bot.pem
+# input GITHUB_APP_PEM = cat "$GITHUB_APP_KEY"
 # input GITHUB_APP_ID = printenv GITHUB_APP_ID
 # input GITHUB_INSTALLATION_ID = printenv GITHUB_INSTALLATION_ID
 

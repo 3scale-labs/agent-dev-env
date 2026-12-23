@@ -1,6 +1,6 @@
 #!/bin/bash
 # description: Base tools for all features: git jq tmux ripgrep, asdf + nodejs, podman and tmux config, ~/AGENTS.md
-# input AGENTS_MD = cat ../../virt-lightning/AGENTS.md
+# input AGENTS_MD = cat ../AGENTS.md
 
 # Node.js major: conservative, still-supported LTS line; the latest release of it is installed.
 NODEJS_MAJOR=24  # Maintenance LTS until 2028-04-30
