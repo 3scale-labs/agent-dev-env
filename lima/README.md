@@ -4,7 +4,7 @@ New here? Start with [GETTING_STARTED.md](GETTING_STARTED.md).
 
 `adev` creates named, local Fedora VMs with [Lima](https://lima-vm.io) and provisions them with
 *features*: small bash scripts pushed over SSH. Credentials come from commands you choose
-(`op`, `bw`, `cat`, `printenv`, macOS `security`...), run on the host only when a feature needs them.
+(`op`, `bw`, `cat`, `printenv`...), run on the host only when a feature needs them.
 
 ```
 adev new myvm bob jira          # create + start "myvm", run base, bob, jira
@@ -20,8 +20,11 @@ adev features                   # discoverable features
 
 Requirements: Lima >= 2.3 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh`. macOS or Linux.
 
+From the repo root, link it into a directory on PATH:
+
 ```
-ln -s "$PWD/lima/adev" ~/.local/bin/adev    # from the repo root; any dir on PATH works
+ln -s "$PWD/lima/adev" "$(brew --prefix)/bin/adev"   # macOS (Homebrew)
+ln -s "$PWD/lima/adev" ~/.local/bin/adev             # Linux
 ```
 
 adev finds `lima/features/` and `lima/user-features/` (if present) next to the real (symlink-resolved) script.
@@ -46,10 +49,12 @@ adev finds `lima/features/` and `lima/user-features/` (if present) next to the r
   Remote commands run through the guest's `~/.bashrc`, so PATH and `~/.bashrc.d/*` env are set.
 - Guest clock: Lima sets it to the host's every 10 s when they differ by more than 100 ms, e.g. after
   host suspend/resume, so the guest needs no NTP tuning. The guest is only as right as the host: if GitHub
-  App calls fail with 401 (JWT `iat`/`exp`), fix the host clock (e.g. `makestep 1.0 -1` in its chrony.conf).
+  App calls fail with 401 (JWT `iat`/`exp`), fix the host clock (e.g. `makestep 1.0 -1` in its chrony.conf;
+  macOS: `sudo sntp -sS time.apple.com`).
 - Port forwarding from guest to host is disabled (see Security). To reach a dev server in the VM:
   `ssh -F "$(limactl list --format '{{.SSHConfigFile}}' NAME)" -L 8080:localhost:8080 lima-NAME`.
-- Guest user = your host user name, but `HOME` is `/home/<user>.guest`.
+- Guest user = your host user name (or `lima` if that is not a valid Linux user name, e.g. `first.last`),
+  `HOME` = `/home/<user>.guest`.
 
 ## Built-in features
 
@@ -150,11 +155,11 @@ BOBSHELL_API_KEY = bw get password bob-api-key
 GITHUB_APP_PEM = bw get notes github-app-pem
 GCLOUD_ADC = cat ./gcloud-adc.json
 ANTHROPIC_VERTEX_PROJECT_ID = printenv MY_VERTEX_PROJECT
-CODEX_CONFIG_TOML = security find-generic-password -s codex-config -w
+CODEX_CONFIG_TOML = op read "op://Private/Codex/config.toml"
 ```
 
 - 1Password: `op read "op://VAULT/ITEM/FIELD"`. Bitwarden: `bw get password ITEM` / `bw get notes ITEM`
-  (needs an unlocked session, `BW_SESSION`). macOS Keychain: `security find-generic-password -s NAME -w`.
+  (needs an unlocked session, `BW_SESSION`).
   Literal values (non-secret only; the command is visible in the host process list and the config file):
   `echo VALUE`. Files: `cat PATH`. Environment: `printenv VAR`.
 - Commands run with `sh` on the host, with your stdin/stderr, so password managers can prompt.

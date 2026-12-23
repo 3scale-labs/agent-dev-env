@@ -9,10 +9,12 @@ Also needed: Python >= 3.9 and `ssh`.
 ```
 git clone https://github.com/3scale-labs/agent-dev-env.git
 cd agent-dev-env
-mkdir -p ~/.local/bin
-ln -s "$PWD/lima/adev" ~/.local/bin/adev    # ~/.local/bin must be on PATH (or use any dir that is)
-adev --help
 ```
+
+Link `adev` into a directory on your PATH, then check it with `adev --help`:
+
+- macOS: `ln -s "$PWD/lima/adev" "$(brew --prefix)/bin/adev"`
+- Linux: `mkdir -p ~/.local/bin && ln -s "$PWD/lima/adev" ~/.local/bin/adev` (`~/.local/bin` must be on PATH)
 
 ## 2. Configure the Bob API key
 
