@@ -57,14 +57,11 @@ for f in ~/.config/gcloud/application_default_credentials.json "${CODEX_HOME:-$H
          "${GITHUB_APP_KEY:-}"; do
   [[ -r $f ]] || fail "host file $f (feature default input) not readable"
 done
-for v in BOBSHELL_API_KEY GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_APP_KEY; do
+for v in BOBSHELL_API_KEY CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_APP_KEY; do
   printenv "$v" >/dev/null || fail "host env var $v (feature default input) not set"
 done
-# Helper-based defaults (output discarded: never printed).
+# Helper-based default (output discarded: never printed).
 "$REPO/lima/bin/codex-auth" >/dev/null || fail "lima/bin/codex-auth (CODEX_AUTH_JSON default) failed"
-for v in CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID; do
-  "$REPO/lima/bin/claude-env" "$v" >/dev/null || fail "lima/bin/claude-env $v (feature default input) failed"
-done
 port_free "$HOST_PORT" || fail "host port $HOST_PORT is in use"
 # A host listener on GUEST_PORT would make the port-forward check fail for the wrong reason.
 port_free "$GUEST_PORT" || fail "host port $GUEST_PORT is in use"

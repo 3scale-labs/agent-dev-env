@@ -13,7 +13,6 @@ from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
 CODEX_AUTH = BIN / "codex-auth"
-CLAUDE_ENV = BIN / "claude-env"
 AUTH = {"OPENAI_API_KEY": None, "tokens": {"refresh_token": "r", "id_token": "\u00e9"}}
 
 # Stands in for macOS `security`: records its argv, then prints $FAKE_SECURITY_OUT (exit 44 if unset, like
@@ -133,64 +132,6 @@ class CodexAuthTest(unittest.TestCase):
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn("not the expected JSON", err)
                 self.assertNotIn(garbage, err)
-
-
-class ClaudeEnvTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
-        (self.home / ".claude").mkdir()
-        self.settings = self.home / ".claude" / "settings.json"
-        self.env = {"HOME": str(self.home), "PATH": os.environ["PATH"]}
-
-    def test_settings_env_block_wins(self):
-        # Like Claude Code itself, which writes settings.json "env" over the inherited environment.
-        self.settings.write_text(json.dumps({"env": {"CLOUD_ML_REGION": "from-file"}}))
-        for env in (self.env, {**self.env, "CLOUD_ML_REGION": "from-env"}):
-            r = run(CLAUDE_ENV, "CLOUD_ML_REGION", env=env)
-            self.assertEqual((r.returncode, r.stdout), (0, "from-file\n"))
-
-    def test_environment_fallback(self):
-        for content in (None, "{}", '{"env": {"OTHER": "x"}}'):
-            with self.subTest(content=content):
-                if content is None:
-                    self.settings.unlink(missing_ok=True)
-                else:
-                    self.settings.write_text(content)
-                r = run(CLAUDE_ENV, "CLOUD_ML_REGION", env={**self.env, "CLOUD_ML_REGION": "us-east5"})
-                self.assertEqual((r.returncode, r.stdout), (0, "us-east5\n"))
-
-    def test_usage(self):
-        for args in ((), ("A", "B")):
-            with self.subTest(args=args):
-                r = run(CLAUDE_ENV, *args, env=self.env)
-                self.assertEqual((r.returncode, r.stdout), (2, ""))
-                self.assertIn("Usage: claude-env VAR", r.stderr)
-
-    def test_claude_config_dir(self):
-        other = self.home / "other"
-        other.mkdir()
-        (other / "settings.json").write_text(json.dumps({"env": {"X": "y"}}))
-        r = run(CLAUDE_ENV, "X", env={**self.env, "CLAUDE_CONFIG_DIR": str(other)})
-        self.assertEqual((r.returncode, r.stdout), (0, "y\n"))
-
-    def test_missing_everywhere(self):
-        for content in (None, "{}", '{"env": {"X": 5}}', "[]", '{"env": []}'):
-            with self.subTest(content=content):
-                if content is None:
-                    self.settings.unlink(missing_ok=True)
-                else:
-                    self.settings.write_text(content)
-                r = run(CLAUDE_ENV, "X", env=self.env)
-                self.assertEqual((r.returncode, r.stdout), (1, ""))
-                self.assertIn("X is set neither", r.stderr)
-
-    def test_invalid_json(self):
-        self.settings.write_text("{")
-        r = run(CLAUDE_ENV, "X", env=self.env)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("not valid JSON", r.stderr)
 
 
 if __name__ == "__main__":
