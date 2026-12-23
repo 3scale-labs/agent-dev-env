@@ -251,5 +251,6 @@ Then `adev new vm hello` or `adev add vm hello`. A practical example, copying yo
 
 ```
 python3 -m unittest discover -s lima/tests -v    # no VM needed
+bash lima/tests/smoke.sh  # real VM adev-smoke, 1-5 min, base + a test feature, no credentials (CI: lima-smoke.yml)
 bash lima/tests/e2e.sh    # real VM adev-e2e, 3-10 min, real agent calls; prerequisites in its header
 ```

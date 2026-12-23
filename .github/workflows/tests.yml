@@ -145,7 +145,7 @@ jobs:
         echo "Note: Some warnings may be acceptable for this use case"
 
     - name: Lint lima scripts (strict)
-      run: shellcheck lima/features/*.sh lima/tests/e2e.sh lima/bin/gh-wrapper
+      run: shellcheck lima/features/*.sh lima/tests/e2e.sh lima/tests/smoke.sh lima/bin/gh-wrapper
 
   validate-yaml:
     name: Validate YAML Configuration
