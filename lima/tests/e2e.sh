@@ -243,7 +243,7 @@ pass "git identity $name <$email>"
 # name that is never created; the clone is deleted).
 # shellcheck disable=SC2016  # expanded in the guest
 out=$(adev ssh "$VM" bash -c 'set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; cd "$d"
-  git clone -q "$1" r && cd r
+  git clone -q --depth 1 "$1" r && cd r
   git commit -q --allow-empty --author "Human <human@example.com>" -m "adev-e2e human"
   git commit -q --allow-empty -m "adev-e2e agent"
   git app-push -n origin adev-e2e-dry-run-never-pushed' _ "$DRY_RUN_REPO") || fail "git app-push -n failed"

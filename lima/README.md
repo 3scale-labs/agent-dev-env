@@ -111,7 +111,7 @@ git app-push origin my-feature      # push HEAD to my-feature on origin (created
 - REMOTE and BRANCH are required: no guessing from upstream/pushRemote config, so the target is always
   explicit. The remote's push and fetch URLs must point at the same github.com repo.
 - Agent commits = unsigned (`%G?` is `N`) with author email == `git config app-push.agentEmail` (default
-  `user.email`, in the VM the App bot's, see the gh notes above; **on a human's machine that means all of
+  `user.email`, which the gh feature sets to the App bot's; **on a human's machine that means all of
   your unsigned commits would be re-authored as the bot**, check `-n` or set `app-push.agentEmail`). They
   are re-created with the REST git data API (blobs, trees, commits) as the App; GitHub signs App commits
   only when no author/committer is given, so they are authored by `<app>[bot]`, committed by `GitHub`, with
