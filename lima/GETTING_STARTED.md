@@ -7,7 +7,7 @@ release tarball, **plus QEMU**, e.g. `sudo dnf install qemu-kvm` / `sudo apt ins
 Also needed: Python >= 3.9 and `ssh`.
 
 ```
-git clone -b lima-prototype https://github.com/3scale-labs/agent-dev-env.git   # -b only until PR #13 is merged
+git clone https://github.com/3scale-labs/agent-dev-env.git
 cd agent-dev-env
 mkdir -p ~/.local/bin
 ln -s "$PWD/lima/adev" ~/.local/bin/adev    # ~/.local/bin must be on PATH (or use any dir that is)
