@@ -77,7 +77,6 @@ RESP=$(curl -fsS -X POST \
   "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens")
 
 TOKEN=$(jq -r '.token' <<<"$RESP")
-EXPIRES_AT=$(jq -r '.expires_at' <<<"$RESP")
 
 if [[ -z "$TOKEN" || "$TOKEN" == "null" ]]; then
     echo "Failed to obtain installation token" >&2
@@ -86,6 +85,7 @@ if [[ -z "$TOKEN" || "$TOKEN" == "null" ]]; then
 fi
 
 # ---- STEP 4: convert expiry ----
+# EXPIRES_AT=$(jq -r .expires_at <<<"$RESP")
 # EXP_EPOCH=$(date -d "$EXPIRES_AT" +%s 2>/dev/null || gdate -d "$EXPIRES_AT" +%s)
 # SAFE_EXP=$((EXP_EPOCH - 60))
 # Instead of parsing ISO8601 (not portable), assume ~1h life and refresh early

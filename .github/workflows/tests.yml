@@ -24,7 +24,7 @@ jobs:
       id: bwrap-commit
       run: |
         COMMIT=$(git ls-remote https://github.com/containers/bubblewrap.git HEAD | cut -f1)
-        echo "commit=$COMMIT" >> $GITHUB_OUTPUT
+        echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
         echo "Bubblewrap latest commit: $COMMIT"
 
     - name: Restore bubblewrap from cache
@@ -144,6 +144,9 @@ jobs:
         shellcheck agent-dev merge-overlay || true
         echo "Note: Some warnings may be acceptable for this use case"
 
+    - name: Lint lima scripts (strict)
+      run: shellcheck lima/features/*.sh lima/tests/e2e.sh lima/bin/gh-wrapper
+
   validate-yaml:
     name: Validate YAML Configuration
     runs-on: ubuntu-latest
@@ -155,3 +158,30 @@ jobs:
     - name: Validate YAML syntax
       run: |
         python3 -c "import yaml; yaml.safe_load(open('virt-lightning/virt-lightning-example.yaml'))"
+
+  lima:
+    name: Lima unit tests (Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Documented minimum. actions/python-versions has no 3.9 build for
+          # ubuntu-26.04 (3.9 is EOL), so test it on 24.04.
+          - python: '3.9'
+            os: ubuntu-24.04
+          - python: '3.x'
+            os: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python }}
+
+    # No VM needed; lima/tests/e2e.sh needs real Lima + host credentials and is not run here.
+    - name: Run lima unit tests
+      run: python -m unittest discover -s lima/tests -v
