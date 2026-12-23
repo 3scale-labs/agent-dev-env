@@ -1,6 +1,6 @@
 # adev VM template. NO secrets: this file is copied to ~/.lima/NAME/lima.yaml.
 # networkOpts.hostLoopback=false is added by adev on macOS only (unsupported on qemu).
-minimumLimaVersion: 2.0.0
+minimumLimaVersion: 2.1.0   # 2.1 sets the guest clock to the host's (see README)
 base: template:_images/fedora-44   # NOT template:fedora-44 (that one mounts ~)
 mounts: []
 containerd: {system: false, user: false}   # Lima defaults user containerd to true on Linux guests

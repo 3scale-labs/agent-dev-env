@@ -132,6 +132,17 @@ pass "no virtiofs/9p/sshfs mounts in guest"
 [[ $(adev ssh "$VM" printf '%s|' 'a b' "it's \"q\"" '$HOME' '*') == "a b|it's \"q\"|\$HOME|*|" ]] \
   || fail "adev ssh did not keep argument boundaries"
 pass "adev ssh keeps argument boundaries"
+# A skewed guest clock (as after host suspend/resume; breaks GitHub App JWTs) is reset to the host's
+# by Lima >= 2.1 within its 10 s sync interval; chrony alone would only slew 10 min over hours.
+skew=$(( $(adev ssh "$VM" bash -c 'sudo date -s "-10 min" >/dev/null && date +%s') - $(date +%s) ))
+(( skew < -590 )) || fail "precondition: guest clock not set back 10 min (skew ${skew}s)"
+for _ in {1..10}; do
+  sleep 3
+  skew=$(( $(adev ssh "$VM" date +%s) - $(date +%s) ))
+  (( skew > -3 && skew < 3 )) && break  # margin for ssh latency
+done
+(( skew > -3 && skew < 3 )) || fail "guest clock still ${skew}s off the host 30 s after a 10 min skew"
+pass "guest clock back in sync with the host after a 10 min skew"
 
 # Port forwarding is disabled: a guest server on 0.0.0.0 must not appear on host localhost.
 adev ssh "$VM" bash -c "nohup python3 -m http.server $GUEST_PORT </dev/null >/dev/null 2>&1 &"

@@ -18,7 +18,7 @@ adev features                   # discoverable features
 
 ## Install
 
-Requirements: Lima >= 2.0 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh`. macOS or Linux.
+Requirements: Lima >= 2.1 (`limactl` on PATH), Python >= 3.9 (stdlib only), `ssh`. macOS or Linux.
 
 ```
 ln -s "$PWD/lima/adev" ~/.local/bin/adev    # from the repo root; any dir on PATH works
@@ -44,6 +44,9 @@ adev finds `lima/features/` and `lima/user-features/` (if present) next to the r
   which re-splits them): `adev ssh vm claude -p "say ok"`. For pipes, `~`, `$VAR` or globs use a shell:
   `adev ssh vm bash -c 'ls ~ | wc -l'`.
   Remote commands run through the guest's `~/.bashrc`, so PATH and `~/.bashrc.d/*` env are set.
+- Guest clock: Lima (>= 2.1) sets it to the host's every 10 s when they differ by more than 100 ms, e.g. after
+  host suspend/resume, so the guest needs no NTP tuning. The guest is only as right as the host: if GitHub
+  App calls fail with 401 (JWT `iat`/`exp`), fix the host clock (e.g. `makestep 1.0 -1` in its chrony.conf).
 - Port forwarding from guest to host is disabled (see Security). To reach a dev server in the VM:
   `ssh -F "$(limactl list --format '{{.SSHConfigFile}}' NAME)" -L 8080:localhost:8080 lima-NAME`.
 - Guest user = your host user name, but `HOME` is `/home/<user>.guest`.
